@@ -50,7 +50,8 @@ const FREQUENCIES = [
     { value: 'ANNUALLY', label: 'Annually' },
 ];
 
-export default function RecurringTransactions() {
+// embedded: shown as Settings → Recurring, under Settings' own heading
+export default function RecurringTransactions({ embedded = false }: { embedded?: boolean }) {
     const [recurring, setRecurring] = useState<RecurringTxn[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [accounts, setAccounts] = useState<Account[]>([]);
@@ -231,10 +232,14 @@ export default function RecurringTransactions() {
     return (
         <div className="space-y-6">
             <div className="flex justify-between items-end">
-                <div>
-                    <h1 className="text-3xl font-bold text-white tracking-tight">Recurring Transactions</h1>
-                    <p className="text-gray-400 mt-1 text-sm">Manage automated entries and bills</p>
-                </div>
+                {embedded ? (
+                    <p className="text-gray-400 text-sm">Bills and income that repeat: each is added as a pending transaction a few days before it's due.</p>
+                ) : (
+                    <div>
+                        <h1 className="text-3xl font-bold text-white tracking-tight">Recurring Transactions</h1>
+                        <p className="text-gray-400 mt-1 text-sm">Manage automated entries and bills</p>
+                    </div>
+                )}
                 <button
                     data-tour="add-recurring"
                     onClick={handleAddNew}
