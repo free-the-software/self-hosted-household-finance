@@ -381,14 +381,25 @@ const TransactionList = () => {
         return (
             <>
                 <div className="p-6 space-y-4 text-left">
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-[1fr_auto_1fr] gap-3 items-start">
                         <div>
                             <label htmlFor="txDate" className="block text-xs font-bold text-gray-500 uppercase mb-1">Date</label>
                             <input id="txDate" type="date" value={formData.date?.split('T')[0] || ''} onChange={e => setFormData({ ...formData, date: e.target.value })} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2" />
                         </div>
+                        {/* Flips the amount between money out (negative) and money in (positive) */}
+                        <button type="button"
+                            onClick={() => { const value = Number(formData.amount); if (Number.isFinite(value) && value !== 0) setFormData({ ...formData, amount: -value }); }}
+                            aria-label="Switch the amount between money out and money in"
+                            title="Switch between money out (−) and money in (+)"
+                            className="mt-5 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white font-bold hover:bg-gray-700">
+                            ±
+                        </button>
                         <div>
                             <label htmlFor="txAmount" className="block text-xs font-bold text-gray-500 uppercase mb-1">Amount</label>
                             <input id="txAmount" type="number" step="0.01" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: Number.parseFloat(e.target.value) })} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2" />
+                            {Number(formData.amount) !== 0 && Number.isFinite(Number(formData.amount)) && (
+                                <p className="text-xs text-gray-500 mt-1">{Number(formData.amount) < 0 ? 'Money out' : 'Money in'}</p>
+                            )}
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-4">
