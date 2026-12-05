@@ -1,7 +1,8 @@
 // Copyright (C) 2026 free-the-software
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // This file is part of Save More Money, under the GNU AGPL v3 or later: see LICENSE.
-import { PlusCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { useState } from 'react';
+import { CalculatorIcon, PlusCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
 import CategoryPicker from './CategoryPicker';
 
 // The category of a transaction, or its split across several categories.
@@ -35,6 +36,11 @@ const CategoryAllocation = ({
     amount, subcategory, onSubcategoryChange, splitMode, onSplitModeChange,
     splitRows, onSplitRowsChange, categories, selectId = 'txSubcategory',
 }: Props) => {
+    // What's typed in each amount box while it's being edited, so a lone "-"
+    // or "4." can stay on screen until it becomes a number
+    const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const draftKey = (row: SplitLine, index: number) => String(row.id ?? index);
+    const forgetDraft = (key: string) => setDrafts(({ [key]: _gone, ...rest }) => rest);
     const total = splitRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
     const remaining = splitRemaining(amount, splitRows);
     const valid = isSplitValid(amount, splitRows);
@@ -43,6 +49,13 @@ const CategoryAllocation = ({
     const removeRow = (index: number) => onSplitRowsChange(splitRows.filter((_row, i) => i !== index));
     const updateRow = (index: number, field: keyof SplitLine, value: string | number) =>
         onSplitRowsChange(splitRows.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+    // The amount that line would need for the split to add up exactly: what it
+    // has now plus whatever is left over (no mental arithmetic)
+    const balancedAmount = (row: SplitLine) => Math.round(((Number(row.amount) || 0) + remaining) * 100) / 100;
+    const balanceRow = (index: number) => {
+        forgetDraft(draftKey(splitRows[index], index));
+        updateRow(index, 'amount', balancedAmount(splitRows[index]));
+    };
 
     const toggleSplit = () => {
         // Turning a split on starts from the current category and the whole amount
@@ -79,8 +92,26 @@ const CategoryAllocation = ({
                                 />
                             </div>
                             <div className="w-24">
-                                <input aria-label="Split Amount" type="number" step="0.01" value={row.amount} onChange={(e) => updateRow(index, 'amount', Number.parseFloat(e.target.value))} className="w-full bg-gray-900 border-gray-600 rounded-lg text-white p-2 text-sm text-right font-mono" placeholder="0.00" />
+                                <input aria-label="Split Amount" type="number" step="0.01"
+                                    value={drafts[draftKey(row, index)] ?? (Number.isFinite(Number(row.amount)) ? String(row.amount) : '')}
+                                    onChange={(e) => {
+                                        // A number field reports "" for a lone "-": keep what's typed,
+                                        // and count it as 0 until it's a number
+                                        const text = e.target.value;
+                                        const key = draftKey(row, index);
+                                        setDrafts(current => ({ ...current, [key]: text }));
+                                        const value = Number.parseFloat(text);
+                                        updateRow(index, 'amount', Number.isFinite(value) ? value : 0);
+                                    }}
+                                    onBlur={() => forgetDraft(draftKey(row, index))} className="w-full bg-gray-900 border-gray-600 rounded-lg text-white p-2 text-sm text-right font-mono" placeholder="0.00" />
                             </div>
+                            {/* Shown only while the split doesn't add up; its space is kept so nothing moves */}
+                            <button type="button" onClick={() => balanceRow(index)} disabled={valid}
+                                aria-label="Balance the split on this line"
+                                title={valid ? undefined : `Make this line ${formatCurrency(balancedAmount(row))} so the split adds up`}
+                                className={`p-2 text-amber-400 hover:text-amber-300 ${valid ? 'invisible' : ''}`}>
+                                <CalculatorIcon className="w-5 h-5" />
+                            </button>
                             <button type="button" aria-label="Remove Split Row" onClick={() => removeRow(index)} className="p-2 text-gray-500 hover:text-red-400"><TrashIcon className="w-5 h-5" /></button>
                         </div>
                     ))}
