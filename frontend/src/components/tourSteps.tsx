@@ -112,9 +112,9 @@ const tourSteps: TourStep[] = [
     },
     {
         title: 'Recurring bills',
-        route: '/recurring',
+        route: '/settings?tab=recurring',
         target: 'add-recurring',
-        body: <p>Add bills and paychecks that repeat. Each is added as a pending transaction a few days before it's due, so your balance forecast can warn you before an account goes below zero.</p>,
+        body: <p>In Settings → Recurring, add bills and paychecks that repeat. Each is added as a pending transaction a few days before it's due, so your balance forecast can warn you before an account goes below zero.</p>,
     },
     {
         title: 'Budget to Actual',

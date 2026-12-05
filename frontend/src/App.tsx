@@ -11,7 +11,6 @@ import AuthWrapper from './components/AuthWrapper';
 // (Double check these paths match where your files actually are!)
 import TransactionList from './components/TransactionList';
 import BudgetView from './components/BudgetView';
-import RecurringTransactions from './components/RecurringTransactions';
 import ImportReview from './components/ImportReview'; // Ensure this path is correct
 import ReceiptInbox from './components/ReceiptsInbox'; // Ensure this path is correct
 import Settings from './components/Settings'; // New Settings Page
@@ -44,7 +43,8 @@ function App() {
             {/* Yearly Performance is now the year view of Budget to Actual */}
             <Route path="/performance" element={<Navigate to="/budget?period=year" replace />} />
             <Route path="/net-worth" element={<NetWorth />} />
-            <Route path="/recurring" element={<RecurringTransactions />} />
+            {/* Recurring moved to Settings; old links and bookmarks still work */}
+            <Route path="/recurring" element={<Navigate to="/settings?tab=recurring" replace />} />
             
 
             {/* NEW IMPORT PAGE */}

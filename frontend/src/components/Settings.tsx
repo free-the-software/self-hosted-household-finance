@@ -16,6 +16,7 @@ import {
 import api, { getSession } from '../api';
 import type { Session } from '../api';
 import MyAccount from './MyAccount';
+import RecurringTransactions from './RecurringTransactions';
 import UserSettings from './UserSettings';
 import CategoryRemove from './CategoryRemove';
 import UpdatesPanel from './UpdatesPanel';
@@ -130,7 +131,7 @@ const HOLDING_CHOICES: [HoldingKind, string][] = [
     ['home', 'Home'], ['vehicle', 'Vehicle'], ['investment', 'Investment (value from statements)'], ['other', 'Other asset'],
     ['mortgage', 'Mortgage'], ['auto_loan', 'Car loan'], ['loan', 'Other loan'],
 ];
-const SETTINGS_TABS = ['Accounts', 'Categories', 'Rules', 'Storage', 'Backups', 'Users', 'My account'];
+const SETTINGS_TABS = ['Accounts', 'Categories', 'Rules', 'Recurring', 'Storage', 'Backups', 'Users', 'My account'];
 // In the address: "My account" is ?tab=my-account
 const tabKey = (label: string) => label.toLowerCase().replace(/ /g, '-');
 const TAX_STATUS_TYPES = ['Taxable', 'Tax-Deferred', 'Tax-Free'];
@@ -150,6 +151,8 @@ const Settings = () => {
     const [session, setSession] = useState<Session | null>(null);
     useEffect(() => { getSession().then(setSession).catch(() => undefined); }, []);
     const [tabIndex, setTabIndex] = useState(() => tabOf(searchParams.get('tab')));
+    // Each tab's content is chosen by its name, so adding a tab can't shift the others
+    const tab = SETTINGS_TABS[tabIndex];
     // A category or subcategory being deleted (CategoryRemove asks where its things go)
     const [removing, setRemoving] = useState<{ kind: 'category' | 'subcategory'; id: number; name: string } | null>(null);
     useEffect(() => setTabIndex(tabOf(searchParams.get('tab'))), [searchParams]);
@@ -415,7 +418,7 @@ const Settings = () => {
             </div>
 
             {/* --- TAB 0: ACCOUNTS --- */}
-            {tabIndex === 0 && (
+            {tab === 'Accounts' && (
                 <div className="animate-in fade-in duration-300">
                     <div className="relative inline-block mb-4">
                         <button 
@@ -528,7 +531,7 @@ const Settings = () => {
             )}
 
             {/* --- TAB 1: CATEGORIES --- */}
-            {tabIndex === 1 && (
+            {tab === 'Categories' && (
                 <div className="animate-in fade-in duration-300">
                     <div className="flex justify-between items-center mb-6">
                         <button 
@@ -603,7 +606,7 @@ const Settings = () => {
             )}
 
             {/* --- TAB 2: RULES --- */}
-            {tabIndex === 2 && (() => {
+            {tab === 'Rules' && (() => {
                 const term = ruleSearch.trim().toLowerCase();
                 const shown = rules.filter(rule =>
                     (!onlyProblems || ruleProblems(rule).length > 0) &&
@@ -760,16 +763,18 @@ const Settings = () => {
             })()}
 
             {/* --- TAB 3: STORAGE & RETENTION --- */}
-            {tabIndex === 3 && <><UpdatesPanel /><ReceiptReaderPanel /><SystemSettingsPanel /><RetentionSettings /></>}
+            {tab === 'Recurring' && <RecurringTransactions embedded />}
+
+            {tab === 'Storage' && <><UpdatesPanel /><ReceiptReaderPanel /><SystemSettingsPanel /><RetentionSettings /></>}
 
             {/* --- TAB 4: BACKUPS --- */}
-            {tabIndex === 4 && <BackupSettings />}
+            {tab === 'Backups' && <BackupSettings />}
 
             {/* --- TAB 5: USERS (admins) --- */}
-            {tabIndex === 5 && (session?.is_admin ? <UserSettings session={session} /> : <p className="text-gray-400">Only an admin can manage users.</p>)}
+            {tab === 'Users' && (session?.is_admin ? <UserSettings session={session} /> : <p className="text-gray-400">Only an admin can manage users.</p>)}
 
             {/* --- TAB 6: MY ACCOUNT --- */}
-            {tabIndex === 6 && <MyAccount session={session} />}
+            {tab === 'My account' && <MyAccount session={session} />}
 
             {removing && (
                 <CategoryRemove kind={removing.kind} target={removing} categories={categories}
