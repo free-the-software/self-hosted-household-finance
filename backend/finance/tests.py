@@ -2413,6 +2413,34 @@ class BudgetSuggestionTests(StorageTestCase):
         _result, equal = self.rows(recent_first=False)
         self.assertEqual(equal['Utilities']['suggestion'], Decimal('2000'))
 
+    def test_review_works_out_every_approach_per_category(self):
+        from finance import budget_suggestions
+        self.history()
+        result = budget_suggestions.review(2027, today=self.TODAY, rounding=0, expense_percent=Decimal('10'))
+        self.assertEqual(result['unavailable'], {})
+        rows = {r['name']: r for r in result['rows']}
+        groceries = rows['Groceries']['approaches']
+        self.assertEqual(set(groceries), {'suggested', 'actual_monthly', 'actual_average', 'budget', 'blank'})
+        self.assertEqual(groceries['suggested']['months'], [Decimal('400.00')] * 12, 'suggestions ignore the percent')
+        self.assertEqual(groceries['actual_monthly']['months'][0], Decimal('440.00'), 'quick plans: expenses +10%')
+        self.assertEqual(groceries['budget']['months'], [Decimal('0')] * 12, 'no 2026 budget to start from')
+        self.assertEqual(groceries['blank']['months'], [Decimal('0')] * 12)
+        # 21 November: Jan-Nov 2026 so far (no pay yet this November), 10 x 3300 / 11; income not changed by the 10%
+        self.assertEqual(rows['Salary']['approaches']['actual_average']['months'][0], Decimal('3000.00'), 'income unchanged')
+        self.assertEqual(result['rows'][0]['kind'], 'INC', 'income first')
+
+    def test_review_without_enough_history(self):
+        from finance import budget_suggestions
+        self.add('Groceries', date(2026, 6, 1), '-50')
+        result = budget_suggestions.review(2027, today=self.TODAY)
+        self.assertIn('suggested', result['unavailable'], 'too little history for the 3-year average')
+        groceries = next(r for r in result['rows'] if r['name'] == 'Groceries')['approaches']
+        self.assertNotIn('suggested', groceries)
+        self.assertIn('actual_monthly', groceries, 'the other approaches still work')
+        answer = self.client.get('/api/budgets/review/?year=2027&income_percent=2&expense_percent=5&rounding=10')
+        self.assertEqual(answer.status_code, 200, answer.content)
+        self.assertEqual(self.client.get('/api/budgets/review/?year=2027&expense_percent=lots').status_code, 400)
+
     def test_options(self):
         self.history()
         _result, spread = self.rows(yearly_bills='spread')
@@ -2503,7 +2531,7 @@ class BudgetPlanningTests(StorageTestCase):
                          'every income and expense category is listed, to fill in')
         self.assertNotIn(self.move.name, rows, 'transfers have no budget')
         self.assertEqual(rows['Groceries']['months'][0], Decimal('440.00'))
-        self.assertEqual(rows['Groceries']['reasons'], ["Last year's budget, +10%"])
+        self.assertEqual(rows['Groceries']['reasons'], ['2026 budget: $1,000, then +10%'], 'what the figure is based on')
         self.assertEqual(len(rows['Groceries']['months']), 12)
         from finance.models import Budget
         self.assertFalse(Budget.objects.filter(year=2027).exists(), 'a preview saves nothing')
@@ -2520,6 +2548,11 @@ class BudgetPlanningTests(StorageTestCase):
         self.assertEqual(self.budgets(self.food), {})
         self.api('post', '/api/budgets/set-target/', {'subcategory_id': self.food.id, 'year': 2027, 'month': 3, 'amount': 75})
         self.assertEqual(self.budgets(self.food), {3: Decimal('75.00')})
+        # Budgets are positive, income and expenses alike
+        refused = self.api('post', '/api/budgets/set-target/', {'subcategory_id': self.food.id, 'year': 2027, 'month': 4, 'amount': -40})
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn('positive', str(refused.json()['amount']))
+        self.assertEqual(self.budgets(self.food), {3: Decimal('75.00')}, 'nothing saved')
 
     def test_income_and_expenses_change_by_different_amounts(self):
         self.plan(source='budget', income_percent=Decimal('2'), expense_percent=Decimal('10'), rounding=10)
@@ -2534,14 +2567,22 @@ class BudgetPlanningTests(StorageTestCase):
 
     def test_from_actual_spending_month_by_month(self):
         self.plan(source='actual_monthly')
-        # January and February 2026 are over; December comes from last December
+        # January to March 2026 have started; months that haven't (December) come from last December
         self.assertEqual(self.budgets(self.food), {1: Decimal('300.00'), 2: Decimal('500.00'), 12: Decimal('700.00')})
         self.assertEqual(self.budgets(self.move), {}, 'no budget for transfers')
+
+    def test_this_months_spending_so_far_counts(self):
+        from finance.models import Transaction
+        Transaction.objects.create(account=Account.objects.first(), fitid='MAR', dtposted=date(2026, 3, 10), trnamt=Decimal('-120.00'),
+                                   name='Grocer', status='C', subcategory=self.food)
+        self.plan(source='actual_monthly')
+        self.assertEqual(self.budgets(self.food)[3], Decimal('120.00'), 'March so far (15 March), not last March')
 
     def test_from_the_average_month(self):
         self.plan(source='actual_average', kinds=['EXP'])
         food = self.budgets(self.food)
-        self.assertEqual((len(food), food[1], food[12]), (12, Decimal('400.00'), Decimal('400.00')), '(300 + 500) / 2 each month')
+        # 15 March: March so far counts as it stands (nothing spent yet), so Jan-Mar: (300 + 500 + 0) / 3
+        self.assertEqual((len(food), food[1], food[12]), (12, Decimal('266.67'), Decimal('266.67')), 'the current month counts so far')
         self.assertEqual(self.budgets(self.pay), {}, 'expenses only')
 
     def test_months_already_budgeted(self):

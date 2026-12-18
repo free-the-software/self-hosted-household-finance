@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { apiFetch } from '../api';
 import { notify } from './Dialogs';
 import PlanBudget from './PlanBudget';
-import BudgetSuggestions from './BudgetSuggestions';
+import BudgetSuggestions, { positiveOnly } from './BudgetSuggestions';
 import type { QuickPlan } from './BudgetSuggestions';
 
 // --- Types ---
@@ -93,7 +93,7 @@ const BudgetView = () => {
   const handleSave = async () => {
     if (!selectedRow) return;
     try {
-        await apiFetch('/api/budgets/set-target/', {
+        const res = await apiFetch('/api/budgets/set-target/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -104,6 +104,12 @@ const BudgetView = () => {
             apply_future: applyFuture
         })
         });
+        if (!res.ok) {
+            const data = await res.json().catch(() => null);
+            const why = Array.isArray(data?.amount) ? data.amount[0] : data?.amount;
+            notify(why || data?.error || 'Could not save the budget.');
+            return;
+        }
         setEditOpen(false);
         fetchData(); 
     } catch(e) {
@@ -325,12 +331,12 @@ const BudgetView = () => {
       </div>
 
       {suggesting !== null && (
-        <BudgetSuggestions year={suggesting} plan={reviewing ?? undefined} onClose={() => { setSuggesting(null); setReviewing(null); }}
+        <BudgetSuggestions year={suggesting} plan={reviewing ?? { source: 'suggested', label: '', income_percent: 0, expense_percent: 0, rounding: 10, kinds: ['EXP', 'INC'], mode: 'fill', perCategory: false }}
+          onClose={() => { setSuggesting(null); setReviewing(null); }}
           onDone={() => { const planned = suggesting; setSuggesting(null); setReviewing(null); setYear(planned); setMonth(1); }} />
       )}
       {planning !== null && (
         <PlanBudget year={planning} onClose={() => setPlanning(null)}
-          onSuggest={() => { const planned = planning; setPlanning(null); setReviewing(null); setSuggesting(planned); }}
           onReview={(plan) => { const planned = planning; setPlanning(null); setReviewing(plan); setSuggesting(planned); }}
           onDone={(quiet) => { const planned = planning; setPlanning(null); setYear(planned); setMonth(1); if (!quiet) notify(`${planned}'s budget is set up.`, 'info'); }} />
       )}
@@ -359,7 +365,9 @@ const BudgetView = () => {
                             autoFocus
                             className="w-full bg-gray-800 border border-gray-700 text-white text-lg font-mono rounded-lg p-2.5 focus:ring-blue-500 focus:border-blue-500 outline-none"
                             value={editAmount}
-                            onChange={(e) => setEditAmount(e.target.value)}
+                            min="0"
+                            {...positiveOnly}
+                            onChange={(e) => setEditAmount(e.target.value.replace(/-/g, ''))}
                         />
                     </div>
 

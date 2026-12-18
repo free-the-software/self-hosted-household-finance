@@ -15,9 +15,10 @@ that took in more than it spent (refunds) gets no budget. Transfers have no
 budget.
 
 The source year is the one before. While it is still under way (planning
-2027 in November 2026), only its complete months count: the averaged
-choice averages those, and month by month takes each missing month from the
-same month a year earlier, if there is one.
+2027 in December 2026), its months so far count as they stand, the current
+one included even though it isn't over (the user's choice, 2026-12-18): the
+averaged choice averages them, and month by month takes each month that
+hasn't started yet from the same month a year earlier, if there is one.
 """
 from collections import defaultdict
 from datetime import date
@@ -44,12 +45,12 @@ class PlanError(Exception):
     """Something to choose differently; the message says what."""
 
 
-def _complete_months(year, today):
-    """The months of a year that are over: all of a past year, none of a future one."""
+def _months_so_far(year, today):
+    """The months of a year that have started: all of a past year, this one's up to and including this month."""
     if year < today.year:
         return list(range(1, 13))
     if year == today.year:
-        return list(range(1, today.month))
+        return list(range(1, today.month + 1))
     return []
 
 
@@ -84,17 +85,17 @@ def source_amounts(year, source, kinds, today):
         for row in Budget.objects.filter(year=previous, subcategory_id__in=subs).values('subcategory_id', 'month', 'amount'):
             amounts[(row['subcategory_id'], row['month'])] = row['amount']
     elif source == 'actual_monthly':
-        months = _complete_months(previous, today)
+        months = _months_so_far(previous, today)
         actuals = monthly_actuals(previous, months)
-        # A month not over yet: the same month a year earlier
+        # A month not started yet: the same month a year earlier
         earlier = monthly_actuals(previous - 1, [m for m in range(1, 13) if m not in months])
         for (sub, month), actual in list(actuals.items()) + list(earlier.items()):
             if sub in subs:
                 amounts[(sub, month)] = _as_budget(actual, subs[sub])
     elif source == 'actual_average':
-        months = _complete_months(previous, today)
+        months = _months_so_far(previous, today)
         if not months:
-            raise PlanError(f'{previous} has no complete month yet to take an average from.')
+            raise PlanError(f'{previous} has no months yet to take an average from.')
         totals = defaultdict(Decimal)
         for (sub, _month), actual in monthly_actuals(previous, months).items():
             totals[sub] += actual
@@ -104,6 +105,10 @@ def source_amounts(year, source, kinds, today):
                 for month in range(1, 13):
                     amounts[(sub, month)] = each
     return amounts, subs
+
+
+def _dollars(amount):
+    return f'${amount.quantize(Decimal("1"), ROUND_HALF_UP):,}'
 
 
 def _adjust(amount, percent, rounding):
@@ -153,7 +158,7 @@ def plan_year(year, source='budget', percent=Decimal('0'), rounding=0, kinds=('E
     # Each category's twelve months as planned, to review before anything is saved
     # Every income and expense category, so one with nothing behind it can be filled in too
     names = {sub.id: sub for sub in SubCategory.objects.select_related('category').filter(pk__in=subs)}
-    last_year = monthly_actuals(year - 1, _complete_months(year - 1, today))
+    last_year = monthly_actuals(year - 1, _months_so_far(year - 1, today))
     existing_totals = defaultdict(Decimal)
     for (sub, _month), amount in existing.items():
         existing_totals[sub] += amount
@@ -163,7 +168,16 @@ def plan_year(year, source='budget', percent=Decimal('0'), rounding=0, kinds=('E
         months = [planned.get((sid, m), Decimal('0')) for m in range(1, 13)]
         change = percents[kind]
         if any(months):
-            reason = SOURCE_LABELS[source] + (f', {change:+g}%' if change else '')
+            # What the figure is based on (the approach itself is shown beside it)
+            base = sum((amounts.get((sid, m), Decimal('0')) for m in range(1, 13)), Decimal('0'))
+            if source == 'actual_monthly':
+                reason = f'{year - 1}: {_dollars(base)}' + (' so far' if year - 1 == today.year else '')
+            elif source == 'actual_average':
+                reason = f'{year - 1} average: {_dollars(base / 12)}/month'
+            else:
+                reason = f'{year - 1} budget: {_dollars(base)}'
+            if change:
+                reason += f', then {change:+g}%'
         else:
             reason = f'Not budgeted in {year - 1}' if source == 'budget' else f'Nothing in {year - 1}'
         rows.append({
