@@ -307,3 +307,65 @@ def apply(year, rows, replace=False):
         Budget.objects.bulk_create(new)
         set_count = len(new)
     return {'year': year, 'months_set': set_count, 'months_kept': kept}
+
+
+APPROACHES = ('suggested', 'actual_monthly', 'actual_average', 'budget', 'blank')
+
+
+def review(year, years_back=3, recent_first=True, yearly_bills='as_paid', rounding=10,
+           income_percent=Decimal('0'), expense_percent=Decimal('0'), today=None):
+    """
+    Every income and expense category with its twelve months worked out every
+    way, so the review can pick an approach per category:
+    - suggested: from history, with reasons (suggest() above)
+    - actual_monthly, actual_average, budget: the quick plans of
+      finance/budget_planning.py, changed by income_percent / expense_percent
+    - blank: nothing (fill in by hand)
+    An approach that can't be worked out (too little history) is left out of
+    every row, with the reason in 'unavailable'.
+    """
+    from . import budget_planning
+    today = today or date.today()
+    if rounding not in ROUNDINGS:
+        raise SuggestionError('Rounding must be 0, 1, 10 or 100.')
+    subs = {sub.id: sub for sub in SubCategory.objects.select_related('category').filter(category__type__in=('EXP', 'INC'))}
+    existing = defaultdict(Decimal)
+    for sid, amount in Budget.objects.filter(year=year, subcategory_id__in=subs).exclude(amount=0) \
+            .values_list('subcategory_id', 'amount'):
+        existing[sid] += amount
+    rows = {sid: {
+        'subcategory': sid, 'name': sub.name, 'category': sub.category.name, 'kind': sub.category.type,
+        'history': [], 'existing_budget': existing.get(sid, Decimal('0')).quantize(CENT),
+        'approaches': {'blank': {'months': [Decimal('0')] * 12, 'reasons': ['Left blank, to fill in yourself'], 'one_offs': []}},
+    } for sid, sub in subs.items()}
+    unavailable, blocks = {}, []
+
+    try:
+        suggested = suggest(year, years_back=years_back, recent_first=recent_first, yearly_bills=yearly_bills,
+                            rounding=rounding, today=today)
+        blocks = suggested['blocks']
+        for r in suggested['rows']:
+            row = rows[r['subcategory']]
+            row['approaches']['suggested'] = {'months': r['months'], 'reasons': r['reasons'], 'one_offs': r['one_offs']}
+            row['history'] = r['history']
+    except SuggestionError as error:
+        unavailable['suggested'] = str(error)
+
+    for source in ('actual_monthly', 'actual_average', 'budget'):
+        try:
+            plan = budget_planning.plan_year(year, source=source, rounding=rounding, kinds=('EXP', 'INC'), replace=True,
+                                             save=False, today=today, income_percent=income_percent,
+                                             expense_percent=expense_percent)
+        except budget_planning.PlanError as error:
+            unavailable[source] = str(error)
+            continue
+        for r in plan['rows']:
+            row = rows[r['subcategory']]
+            row['approaches'][source] = {'months': r['months'], 'reasons': r['reasons'], 'one_offs': []}
+            if not row['history']:
+                row['history'] = r['history']
+
+    order = {sid: (sub.category.type != 'INC', sub.category.sort_order, sub.category.name.lower(), sub.name.lower())
+             for sid, sub in subs.items()}
+    return {'year': year, 'blocks': blocks, 'unavailable': unavailable,
+            'rows': sorted(rows.values(), key=lambda r: order[r['subcategory']])}

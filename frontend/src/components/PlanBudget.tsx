@@ -14,8 +14,8 @@ const SOURCES: [string, string, string][] = [
     // Opens the review window instead (BudgetSuggestions.tsx)
     ['suggested', "Last 3 years' actual, modified average",
         'Starts from an average of up to three years, then leaves out one-offs, follows steady rises or falls, and keeps yearly bills and seasonal spending in their months. Shows the reason for each figure, to review and change before anything is saved.'],
-    ['actual_monthly', "Last year's actual, month by month", 'What was really spent and earned each month, so a December bill stays in December. Months not over yet come from the year before.'],
-    ['actual_average', "Last year's actual, averaged", 'The average month, the same every month.'],
+    ['actual_monthly', "Last year's actual, month by month", "What was really spent and earned each month, so a December bill stays in December. This year's months so far count as they stand; a month not started yet comes from the year before."],
+    ['actual_average', "Last year's actual, averaged", 'The average month so far, the same every month.'],
     ['budget', "Last year's budget", 'Each month as it was budgeted.'],
     ['blank', 'Blank', 'Fill in the amounts yourself. Anything already budgeted stays.'],
 ];
@@ -23,10 +23,12 @@ const money = (value: number) => value.toLocaleString('en-US', { style: 'currenc
 
 interface Preview { income_budget: string; expense_budget: string; savings_budget: string; months_set: number; months_kept: number; }
 
-const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
-    year: number; onClose: () => void; onDone: (quiet?: boolean) => void; onSuggest: () => void; onReview: (plan: QuickPlan) => void;
+const PlanBudget = ({ year, onClose, onDone, onReview }: {
+    year: number; onClose: () => void; onDone: (quiet?: boolean) => void; onReview: (plan: QuickPlan) => void;
 }) => {
     const [source, setSource] = useState('suggested');
+    // One approach for the whole budget, or a different one for each subcategory (chosen in the review)
+    const [perCategory, setPerCategory] = useState(true);
     const suggested = source === 'suggested';
     const [incomePercent, setIncomePercent] = useState('0');
     const [expensePercent, setExpensePercent] = useState('0');
@@ -36,7 +38,7 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
     const [preview, setPreview] = useState<Preview | null>(null);
     const [error, setError] = useState('');
 
-    const blank = source === 'blank';
+    const blank = source === 'blank' && !perCategory;
     const body = () => ({
         year, source, income_percent: Number(incomePercent) || 0, expense_percent: Number(expensePercent) || 0,
         rounding: Number(rounding),
@@ -46,11 +48,11 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
 
     // What it would come to, whenever a choice changes
     useEffect(() => {
-        if (suggested || blank) { setPreview(null); setError(''); return; }
+        if (perCategory || suggested || blank || source === 'blank') { setPreview(null); setError(''); return; }
         api.post('/budgets/plan/', { ...body(), preview: true })
             .then(res => { setPreview(res.data); setError(''); })
             .catch(err => { setPreview(null); setError(err.response?.data?.error || 'Could not work it out.'); });
-    }, [source, incomePercent, expensePercent, rounding, kinds, mode]);
+    }, [source, incomePercent, expensePercent, rounding, kinds, mode, perCategory]);
 
     // Blank: nothing to work out or save; on to the year, to fill it in
     const startBlank = () => onDone(true);
@@ -69,16 +71,28 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
                 </div>
                 <div className="p-5 space-y-4 overflow-y-auto">
                     <fieldset className="space-y-2">
-                        <legend className={label}>Start from</legend>
+                        <legend className={label}>Apply</legend>
+                        <label className="flex items-start gap-2 text-sm text-gray-200 cursor-pointer">
+                            <input type="radio" name="plan-scope" className="mt-1" checked={perCategory} onChange={() => setPerCategory(true)} />
+                            <span>Per sub-category approach</span>
+                        </label>
+                        <label className="flex items-start gap-2 text-sm text-gray-200 cursor-pointer">
+                            <input type="radio" name="plan-scope" className="mt-1" checked={!perCategory} onChange={() => setPerCategory(false)} />
+                            <span>Whole budget approach<span className="block text-xs text-gray-500">Every subcategory is worked out the same way.</span></span>
+                        </label>
+                    </fieldset>
+
+                    {!perCategory && <fieldset className="space-y-2">
+                        <legend className={label}>Approach</legend>
                         {SOURCES.map(([value, name, hint]) => (
                             <label key={value} className="flex items-start gap-2 text-sm text-gray-200 cursor-pointer">
                                 <input type="radio" name="plan-source" className="mt-1" checked={source === value} onChange={() => setSource(value)} />
                                 <span>{name}<span className="block text-xs text-gray-500">{hint}</span></span>
                             </label>
                         ))}
-                    </fieldset>
+                    </fieldset>}
 
-                    {!suggested && !blank && <div className="grid grid-cols-2 gap-3">
+                    {!perCategory && !suggested && !blank && <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label htmlFor="plan-kinds" className={label}>Budget</label>
                             <select id="plan-kinds" value={kinds} onChange={e => setKinds(e.target.value)} className={input}>
@@ -96,7 +110,7 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
                         </div>
                     </div>}
 
-                    {!suggested && source !== 'blank' && (
+                    {!perCategory && !suggested && source !== 'blank' && (
                         <div className="grid grid-cols-2 gap-3">
                             {kinds !== 'EXP' && (
                                 <div>
@@ -122,7 +136,7 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
                         </div>
                     )}
 
-                    {preview && !blank && (
+                    {!perCategory && preview && !blank && (
                         <div className="bg-gray-800/50 border border-gray-700 rounded-xl p-4 text-sm">
                             <p className="text-xs font-bold text-gray-400 uppercase mb-2">{year} would come to</p>
                             <div className="grid grid-cols-3 gap-2 font-mono">
@@ -142,17 +156,31 @@ const PlanBudget = ({ year, onClose, onDone, onSuggest, onReview }: {
                 </div>
                 <div className="p-4 border-t border-gray-800 bg-gray-950 flex justify-end gap-3">
                     <button onClick={onClose} className="px-4 py-2 text-gray-400 hover:text-white">Cancel</button>
-                    {suggested ? (
-                        <button onClick={onSuggest} className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg">
-                            Review suggestions
+                    {perCategory ? (
+                        // On to choosing an approach for each sub-category, then the review
+                        <button onClick={() => onReview({
+                                source: 'suggested', label: SOURCES[0][1], income_percent: 0, expense_percent: 0, rounding: 10,
+                                kinds: ['EXP', 'INC'], mode: 'fill', perCategory: true,
+                            })}
+                            className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg">
+                            Next
                         </button>
-                    ) : source !== 'blank' ? (
+                    ) : suggested ? (
+                        <button onClick={() => onReview({
+                                source, label: SOURCES[0][1], income_percent: 0, expense_percent: 0, rounding: 10,
+                                kinds: ['EXP', 'INC'], mode: 'fill', perCategory,
+                            })}
+                            className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg">
+                            Review
+                        </button>
+                    ) : !blank ? (
                         // Every plan is reviewed, category by category, before anything is saved
-                        <button disabled={!preview}
+                        <button disabled={!preview && source !== 'blank'}
                             onClick={() => onReview({
                                 source, label: (SOURCES.find(([value]) => value === source)?.[1] ?? source).replace(/^L/, 'l'),
                                 income_percent: Number(incomePercent) || 0, expense_percent: Number(expensePercent) || 0,
                                 rounding: Number(rounding), kinds: kinds === 'both' ? ['EXP', 'INC'] : [kinds], mode: mode as 'fill' | 'replace',
+                                perCategory,
                             })}
                             className="px-5 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-lg">
                             Review

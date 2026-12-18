@@ -849,6 +849,31 @@ class BudgetViewSet(viewsets.ModelViewSet):
             return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(result)
 
+    @action(detail=False, methods=['get'])
+    def review(self, request):
+        """
+        Every income and expense category worked out every way, to choose an
+        approach per category (finance/budget_suggestions.py review): ?year=
+        &years=1-3&recent=1&yearly=as_paid|spread&rounding=0|1|10|100
+        &income_percent=&expense_percent=.
+        """
+        params = request.query_params
+        try:
+            result = budget_suggestions.review(
+                whole_number(params.get('year', date.today().year + 1), 'year', 1900, 2200),
+                years_back=whole_number(params.get('years', 3), 'years', 1, 3),
+                recent_first=params.get('recent', '1') not in ('0', 'false', 'no'),
+                yearly_bills=params.get('yearly', 'as_paid'),
+                rounding=whole_number(params.get('rounding', 10), 'rounding', 0, 100),
+                income_percent=Decimal(str(params.get('income_percent') or 0)),
+                expense_percent=Decimal(str(params.get('expense_percent') or 0)),
+            )
+        except (InvalidOperation, ValueError):
+            raise ValidationError({'percent': 'The changes by percent must be numbers.'})
+        except budget_suggestions.SuggestionError as error:
+            return Response({'error': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result)
+
     @action(detail=False, methods=['post'], url_path='apply-suggestions')
     def apply_suggestions(self, request):
         """Sets the budget from reviewed suggestions: {year, mode: fill|replace, rows: [{subcategory, months}]}."""
@@ -875,6 +900,9 @@ class BudgetViewSet(viewsets.ModelViewSet):
                 raise InvalidOperation
         except InvalidOperation:
             raise ValidationError({'amount': 'amount must be a number.'})
+        # Budgets are positive for income and expenses alike: the section says which way the money goes
+        if amount < 0:
+            raise ValidationError({'amount': 'A budget is a positive amount, for income and expenses alike.'})
         apply_future = data.get('apply_future', False)
         months = range(month, 13) if apply_future else [month]
 
