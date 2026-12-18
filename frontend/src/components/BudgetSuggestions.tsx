@@ -134,6 +134,15 @@ const BudgetSuggestions = ({ year, plan, onClose, onDone }: { year: number; plan
         months[index] = text;
         change(row, { months });
     };
+    // Copy one month's amount on to December, or into the whole year
+    const fillFrom = (row: Row, choice: Choice, index: number, wholeYear: boolean) => {
+        const months = (choice.months ?? monthsFor(row, choice).map(m => m.toFixed(2))).slice();
+        const value = months[index];
+        for (let m = wholeYear ? 0 : index; m < 12; m++) months[m] = value;
+        change(row, { months, total: null, shape: null });
+    };
+    // The month box being typed in, which shows the copy buttons
+    const [activeCell, setActiveCell] = useState<string | null>(null);
     const startTotal = (row: Row, choice: Choice) => change(row, { shape: monthsFor(row, choice), total: null });
     const editTotal = (row: Row, choice: Choice, text: string) => {
         const shape = choice.shape ?? monthsFor(row, choice);
@@ -377,11 +386,29 @@ const BudgetSuggestions = ({ year, plan, onClose, onDone }: { year: number; plan
                                                         </td>
                                                         {months.map((amount, index) => (
                                                             <td key={MONTHS[index]} className="p-1">
+                                                                {/* The copy buttons hang just under this box, not the (tall) cell */}
+                                                                <div className="relative">
                                                                 <input type="number" min="0" step="0.01" aria-label={`${row.name}, ${MONTHS[index]} ${year}`}
                                                                     value={choice.months ? choice.months[index] : String(amount)}
                                                                     {...positiveOnly}
+                                                                    onFocus={() => setActiveCell(`${row.subcategory}-${index}`)}
+                                                                    onBlur={() => setActiveCell(current => current === `${row.subcategory}-${index}` ? null : current)}
                                                                     onChange={e => editMonth(row, choice, index, noMinus(e.target.value))}
                                                                     className={cell} />
+                                                                {activeCell === `${row.subcategory}-${index}` && (
+                                                                    // mousedown, not click: it runs before the box loses focus and hides these
+                                                                    <div className="absolute z-20 left-0 top-full mt-0.5 flex gap-1 whitespace-nowrap">
+                                                                        {index < 11 && (
+                                                                            <button type="button" onMouseDown={e => { e.preventDefault(); fillFrom(row, choice, index, false); }}
+                                                                                title={`Copy ${MONTHS[index]}'s amount to every month from ${MONTHS[index]} to December`}
+                                                                                className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-blue-600 text-white hover:bg-blue-500 shadow">→ Dec</button>
+                                                                        )}
+                                                                        <button type="button" onMouseDown={e => { e.preventDefault(); fillFrom(row, choice, index, true); }}
+                                                                            title={`Copy ${MONTHS[index]}'s amount to all twelve months`}
+                                                                            className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-blue-600 text-white hover:bg-blue-500 shadow">All year</button>
+                                                                    </div>
+                                                                )}
+                                                                </div>
                                                             </td>
                                                         ))}
                                                         <td className="p-2 text-right">
