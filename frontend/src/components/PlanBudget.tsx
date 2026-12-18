@@ -28,7 +28,7 @@ const PlanBudget = ({ year, onClose, onDone, onReview }: {
 }) => {
     const [source, setSource] = useState('suggested');
     // One approach for the whole budget, or a different one for each subcategory (chosen in the review)
-    const [perCategory, setPerCategory] = useState(false);
+    const [perCategory, setPerCategory] = useState(true);
     const suggested = source === 'suggested';
     const [incomePercent, setIncomePercent] = useState('0');
     const [expensePercent, setExpensePercent] = useState('0');
