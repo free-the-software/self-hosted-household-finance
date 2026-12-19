@@ -3182,6 +3182,34 @@ class RuleEngineTests(StorageTestCase):
         self.api('post', '/api/transactions/create-rule/', body('AMAZON FRESH', 'AMAZON FRESH'))
         self.assertEqual(self.names_in_order()[:4], ['Other', 'AMAZON PRIME', 'AMAZON FRESH', 'AMAZON'])
 
+    def test_a_new_rule_can_go_to_new_transactions_waiting_in_the_inbox(self):
+        from finance.models import StagedTransaction
+        from datetime import date as day
+        row = lambda fitid, name, **extra: StagedTransaction.objects.create(
+            account=self.card, fitid=fitid, date=day(2026, 12, 1), amount=Decimal('-12.00'), name=name, **extra)
+        plain = row('A', 'SQ *BLUE BOTTLE 123')
+        edited = row('B', 'SQ *BLUE BOTTLE 456', edited=True)
+        split = row('C', 'SQ *BLUE BOTTLE 789', splits=[{'subcategory': self.shop.id, 'amount': '-12.00', 'memo': ''}])
+        matched = row('D', 'SQ *BLUE BOTTLE 000', match_type=StagedTransaction.STATUS_MATCH)
+        other = row('E', 'SHELL OIL')
+        body = {'rule_name': 'Blue Bottle', 'subcategory': self.shop.id, 'clean_merchant_name': 'Blue Bottle',
+                'conditions': [{'field': 'name', 'operator': 'contains', 'value': 'blue bottle'}]}
+        response = self.api('post', '/api/transactions/create-rule/', {**body, 'apply_to_inbox': True})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['inbox_updated'], [plain.id])
+        plain.refresh_from_db()
+        self.assertEqual((plain.name, plain.subcategory_id), ('Blue Bottle', self.shop.id))
+        for kept in (edited, split, matched, other):
+            name = kept.name
+            kept.refresh_from_db()
+            self.assertEqual((kept.name, kept.subcategory_id), (name, None), f'{name} is left alone')
+        # Without the choice, the inbox is not touched
+        later = row('F', 'SQ *BLUE BOTTLE 111')
+        response = self.api('post', '/api/transactions/create-rule/', {**body, 'rule_name': 'Again'})
+        self.assertEqual(response.json()['inbox_updated'], [])
+        later.refresh_from_db()
+        self.assertEqual(later.name, 'SQ *BLUE BOTTLE 111')
+
     def test_upgrading_numbers_rules_in_the_order_they_were_tried(self):
         import importlib
         from django.apps import apps

@@ -155,6 +155,38 @@ def apply_rules(rules, name, amount, memo, account):
     return {'name': rule.clean_merchant_name or name or '', 'subcategory': rule.subcategory, 'rule': rule}
 
 
+def apply_to_inbox(rule):
+    """
+    Gives a new rule's payee and category to the matching new transactions
+    waiting in the Import Inbox. Leaves alone any the user has edited or split
+    there, and matches and duplicates (a match keeps the user's own entry).
+    Returns the ids of those changed.
+    """
+    from .models import StagedTransaction
+    if not (rule.clean_merchant_name or rule.subcategory_id):
+        return []
+    changed = []
+    for row in StagedTransaction.objects.filter(match_type=StagedTransaction.STATUS_NEW, edited=False).select_related('account'):
+        if row.splits:
+            continue
+        facts = Facts(row.name, row.amount, f'{row.bank_memo or ""} {row.personal_memo or ""}', row.account.name if row.account_id else '')
+        if not rule_matches(rule.conditions, rule.logic_operator, facts):
+            continue
+        fields = []
+        if rule.clean_merchant_name and row.name != rule.clean_merchant_name:
+            row.name = rule.clean_merchant_name
+            fields.append('name')
+        if rule.subcategory_id and row.subcategory_id != rule.subcategory_id:
+            row.subcategory_id = rule.subcategory_id
+            fields.append('subcategory')
+        if fields:
+            row.save(update_fields=fields)
+            changed.append(row.pk)
+    if changed:
+        record_hits({rule.pk: len(changed)})
+    return changed
+
+
 def record_hits(counts):
     """Adds to each rule's use count. counts: {rule id: times used}."""
     from .models import TransactionRule
