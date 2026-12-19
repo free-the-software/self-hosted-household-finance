@@ -27,6 +27,8 @@ import HoldingForm, { KIND_LABELS, isLoan } from './HoldingForm';
 import type { Holding, HoldingKind } from './HoldingForm';
 import BackupSettings from './BackupSettings';
 import { askConfirm, notify } from './Dialogs';
+import RuleConditions, { blankCondition, describeConditions as describeRule, fromGroups, toGroups } from './RuleConditions';
+import type { Logic, RuleGroup, RuleItem } from './RuleConditions';
 
 // --- DEFINED TYPES ---
 type ModalViewType = 'ACCOUNT' | 'CATEGORY' | 'SUBCAT' | 'RULE';
@@ -64,16 +66,11 @@ interface Category {
     subcategories: { id: number, name: string, role_label?: string | null }[];
 }
 
-interface RuleCondition {
-    field: string;
-    operator: string;
-    value: string;
-}
 
 interface TransactionRule {
     id: number;
     rule_name: string;
-    conditions: RuleCondition[]; 
+    conditions: RuleItem[];
     logic_operator: 'AND' | 'OR';
     clean_merchant_name?: string;
     subcategory: number; 
@@ -92,13 +89,8 @@ interface TransactionRule {
     redundant_with?: { id: number; rule_name: string } | null;
 }
 
-const FIELD_LABELS: Record<string, string> = { name: 'Merchant', description: 'Merchant', amount: 'Amount', personal_memo: 'Memo', account: 'Account' };
-const OPERATOR_LABELS: Record<string, string> = { contains: 'contains', exact: 'is', startswith: 'starts with', endswith: 'ends with', gt: 'over', lt: 'under' };
-
-// A rule's conditions in words: Merchant contains "COSTCO" AND Amount over $50
-const describeConditions = (rule: TransactionRule) => (rule.conditions || [])
-    .map(cond => `${FIELD_LABELS[cond.field] || cond.field} ${OPERATOR_LABELS[cond.operator] || cond.operator} ${cond.field === 'amount' ? `$${cond.value}` : `"${cond.value}"`}`)
-    .join(` ${rule.logic_operator || 'AND'} `);
+// A rule's conditions in words (RuleConditions.tsx)
+const describeConditions = (rule: TransactionRule) => describeRule(rule.conditions, rule.logic_operator);
 
 // The Rules tab's sortable columns, and the value each sorts by
 type RuleSortKey = 'order' | 'rule' | 'when' | 'rename' | 'category' | 'used';
@@ -140,7 +132,6 @@ const TAX_STATUS_TYPES = ['Taxable', 'Tax-Deferred', 'Tax-Free'];
 const inputClass = "w-full bg-gray-800 border border-gray-700 text-white text-sm rounded-lg p-2.5 focus:ring-blue-500 focus:border-blue-500";
 // The same look without w-full, for the boxes sharing a rule condition's row
 // (w-full would override their own widths and squeeze the value box)
-const conditionBoxClass = inputClass.replace('w-full ', '');
 const labelClass = "block text-xs font-bold text-gray-400 mb-1";
 const sectionHeaderClass = "text-xs font-bold text-blue-400 uppercase tracking-widest mb-3 border-b border-gray-800 pb-1 mt-6 first:mt-0";
 
@@ -192,6 +183,9 @@ const Settings = () => {
     
     const [modalType, setModalType] = useState<ModalViewType>('ACCOUNT');
     const [editItem, setEditItem] = useState<any>({}); 
+    // A rule's conditions while it's edited, in groups (RuleConditions.tsx)
+    const [ruleLogic, setRuleLogic] = useState<Logic>('AND');
+    const [ruleGroups, setRuleGroups] = useState<RuleGroup[]>([]);
 
     // --- DRAG AND DROP STATE ---
     const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
@@ -276,33 +270,6 @@ const Settings = () => {
         }
     };
 
-    const addCondition = () => {
-        setEditItem({
-            ...editItem,
-            conditions: [...(editItem.conditions || []), { field: 'name', operator: 'contains', value: '' }]
-        });
-    };
-
-    const removeCondition = (index: number) => {
-        const newConds = [...(editItem.conditions || [])];
-        newConds.splice(index, 1);
-        setEditItem({ ...editItem, conditions: newConds });
-    };
-
-    const updateCondition = (index: number, key: string, val: string) => {
-        const newConds = [...(editItem.conditions || [])];
-        const updated = { ...newConds[index], [key]: val };
-        // Amounts and text have different comparisons: keep one that fits the field
-        if (key === 'field') {
-            const amountOps = ['exact', 'gt', 'lt'];
-            const textOps = ['contains', 'exact', 'startswith', 'endswith'];
-            const allowed = val === 'amount' ? amountOps : textOps;
-            if (!allowed.includes(updated.operator)) updated.operator = val === 'amount' ? 'exact' : 'contains';
-        }
-        newConds[index] = updated;
-        setEditItem({ ...editItem, conditions: newConds });
-    };
-
     const handleSave = async () => {
         try {
             if (modalType === 'ACCOUNT') {
@@ -349,8 +316,7 @@ const Settings = () => {
             else if (modalType === 'RULE') {
                 const payload = {
                     rule_name: editItem.rule_name,
-                    conditions: editItem.conditions,
-                    logic_operator: editItem.logic_operator,
+                    ...fromGroups(ruleLogic, ruleGroups),
                     clean_merchant_name: editItem.clean_merchant_name || '',
                     subcategory: editItem.subcategory, 
                     is_active: editItem.is_active !== undefined ? editItem.is_active : true
@@ -389,6 +355,9 @@ const Settings = () => {
         setEditItem(rule || { 
             rule_name: '', conditions: [{ field: 'name', operator: 'contains', value: '' }], logic_operator: 'AND', is_active: true, subcategory: ''
         });
+        const grouped = toGroups(rule ? rule.conditions : [blankCondition()], rule?.logic_operator);
+        setRuleLogic(grouped.logic);
+        setRuleGroups(grouped.groups);
         setModalType('RULE');
         setOpenModal(true);
     };
@@ -956,46 +925,8 @@ const Settings = () => {
                                         <input type="text" required value={editItem.rule_name || ''} onChange={e => setEditItem({...editItem, rule_name: e.target.value})} className={inputClass} />
                                     </div>
 
-                                    <div>
-                                        <div className="flex justify-between items-center mb-2">
-                                            <h4 className="text-xs font-bold text-blue-400 uppercase tracking-widest">Conditions</h4>
-                                            <div className="flex bg-gray-950 rounded-lg p-1 border border-gray-700">
-                                                <button onClick={() => setEditItem({...editItem, logic_operator: 'AND'})} className={`px-3 py-1 rounded text-xs font-bold transition-colors ${(editItem.logic_operator || 'AND') === 'AND' ? 'bg-blue-600 text-white' : 'text-gray-500'}`}>AND</button>
-                                                <button onClick={() => setEditItem({...editItem, logic_operator: 'OR'})} className={`px-3 py-1 rounded text-xs font-bold transition-colors ${editItem.logic_operator === 'OR' ? 'bg-orange-600 text-white' : 'text-gray-500'}`}>OR</button>
-                                            </div>
-                                        </div>
-                                        
-                                        <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700 space-y-3">
-                                            {editItem.conditions?.map((cond: RuleCondition, index: number) => (
-                                                <div key={index} className="flex gap-2 items-center">
-                                                    <select value={cond.field} onChange={(e) => updateCondition(index, 'field', e.target.value)} className={`${conditionBoxClass} w-32 shrink-0`}>
-                                                        <option value="name">Merchant</option>
-                                                        <option value="amount">Amount</option>
-                                                        <option value="personal_memo">Memo</option>
-                                                        <option value="account">Account Name</option>
-                                                    </select>
-                                                    <select value={cond.operator} onChange={(e) => updateCondition(index, 'operator', e.target.value)} className={`${conditionBoxClass} w-36 shrink-0`}>
-                                                        {cond.field === 'amount' ? (<>
-                                                            <option value="exact">Exactly</option>
-                                                            <option value="gt">Over</option>
-                                                            <option value="lt">Under</option>
-                                                        </>) : (<>
-                                                            <option value="contains">Contains</option>
-                                                            <option value="exact">Exact Match</option>
-                                                            <option value="startswith">Starts With</option>
-                                                            <option value="endswith">Ends With</option>
-                                                        </>)}
-                                                    </select>
-                                                    <input type="text" placeholder="Value..." value={cond.value} onChange={(e) => updateCondition(index, 'value', e.target.value)} className={`${conditionBoxClass} flex-1 min-w-0`} />
-                                                    <button onClick={() => removeCondition(index)} className="text-red-400 hover:text-red-300 p-2 rounded">
-                                                        <TrashIcon className="w-5 h-5" />
-                                                    </button>
-                                                </div>
-                                            ))}
-                                            <button onClick={addCondition} className="text-sm font-bold text-blue-400 hover:text-blue-300 flex items-center mt-2">
-                                                <PlusCircleIcon className="w-5 h-5 mr-1" /> Add Condition
-                                            </button>
-                                        </div>
+                                    <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+                                        <RuleConditions logic={ruleLogic} groups={ruleGroups} onChange={(l, g) => { setRuleLogic(l); setRuleGroups(g); }} />
                                     </div>
 
                                     <div>

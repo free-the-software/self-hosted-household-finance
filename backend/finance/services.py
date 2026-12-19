@@ -10,7 +10,7 @@ from .models import (
     Account, Category, SubCategory, TransactionSplit,
     Transaction, StagedTransaction,
 )
-from .rules import active_rules, apply_rules
+from .rules import active_rules, apply_rules, flat_conditions
 
 
 logger = logging.getLogger(__name__)
@@ -128,7 +128,7 @@ class LedgerMatcher:
         if key not in self._renamed:
             if self._rules is None:
                 self._rules = active_rules()
-                uses_account = any(cond.get('field') == 'account' for rule in self._rules for cond in (rule.conditions or []))
+                uses_account = any(cond.get('field') == 'account' for rule in self._rules for cond in flat_conditions(rule.conditions))
                 self._accounts = Account.objects.in_bulk(self.account_ids) if uses_account else {}
             clean = apply_rules(self._rules, name, amount, memo, self._accounts.get(account_id))['name']
             self._renamed[key] = name if clean == name else f'{name} {clean}'

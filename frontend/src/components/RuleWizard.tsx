@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // This file is part of Save More Money, under the GNU AGPL v3 or later: see LICENSE.
 import { useState } from 'react';
-import { PlusCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { PlusCircleIcon } from '@heroicons/react/24/outline';
 import api from '../api';
 import { notify } from './Dialogs';
 import type { CategoryGroup } from './CategoryAllocation';
+import RuleConditions, { fromGroups } from './RuleConditions';
+import type { Logic, RuleGroup } from './RuleConditions';
 
 // Create Rule, and Review Matches to apply it to past transactions.
 // Shared by the register's edit window and the Import Inbox's.
 
-interface RuleCondition { field: string; operator: string; value: string; }
 interface Match {
     id: number; date: string; description: string; amount: number; account_name: string;
     subcategory_name: string; splits?: unknown[]; linked_transaction?: number | null;
@@ -32,28 +33,17 @@ const RuleWizard = ({ match, rename, subcategory, categories, onClose, onCreated
     const [matches, setMatches] = useState<Match[]>([]);
     const [selectedMatchIds, setSelectedMatchIds] = useState<number[]>([]);
     const [ruleFormData, setRuleFormData] = useState({
-        rule_name: match, conditions: [{ field: 'name', operator: 'contains', value: match }] as RuleCondition[],
-        logic_operator: 'AND', clean_merchant_name: rename, subcategory: subcategory || 0, apply_to_history: false,
+        rule_name: match, clean_merchant_name: rename, subcategory: subcategory || 0, apply_to_history: false,
     });
     const subcategories = categories.flatMap(cat => cat.subcategories);
 
-    const addRuleCondition = () => setRuleFormData(prev => ({ ...prev, conditions: [...prev.conditions, { field: 'name', operator: 'contains', value: '' }] }));
-    const removeRuleCondition = (index: number) => { const newConds = [...ruleFormData.conditions]; newConds.splice(index, 1); setRuleFormData(prev => ({ ...prev, conditions: newConds })); };
-    const updateRuleCondition = (index: number, key: keyof RuleCondition, val: string) => {
-        const newConds = [...ruleFormData.conditions];
-        const updated = { ...newConds[index], [key]: val };
-        // Amounts and text have different comparisons: keep one that fits the field
-        if (key === 'field') {
-            const allowed = val === 'amount' ? ['exact', 'gt', 'lt'] : ['contains', 'exact', 'startswith', 'endswith'];
-            if (!allowed.includes(updated.operator)) updated.operator = val === 'amount' ? 'exact' : 'contains';
-        }
-        newConds[index] = updated;
-        setRuleFormData(prev => ({ ...prev, conditions: newConds }));
-    };
+    // The conditions, in groups; one group to start, matching the merchant
+    const [logic, setLogic] = useState<Logic>('AND');
+    const [groups, setGroups] = useState<RuleGroup[]>([{ logic: 'AND', conditions: [{ field: 'name', operator: 'contains', value: match }] }]);
 
     const handlePreviewMatches = async () => {
         try {
-            const response = await api.post('/transactions/preview-rule/', { conditions: ruleFormData.conditions, logic_operator: ruleFormData.logic_operator });
+            const response = await api.post('/transactions/preview-rule/', fromGroups(logic, groups));
             setMatches(response.data);
             setSelectedMatchIds(response.data.map((m: Match) => m.id));
             setPreviewing(true);
@@ -65,7 +55,7 @@ const RuleWizard = ({ match, rename, subcategory, categories, onClose, onCreated
     const submitFinalRule = async () => {
         try {
             // Only matches reviewed and ticked are changed (none until reviewed)
-            const response = await api.post('/transactions/create-rule/', { ...ruleFormData, selected_ids: selectedMatchIds, apply_to_inbox: toInbox });
+            const response = await api.post('/transactions/create-rule/', { ...ruleFormData, ...fromGroups(logic, groups), selected_ids: selectedMatchIds, apply_to_inbox: toInbox });
             onCreated({
                 subcategory: ruleFormData.subcategory, clean_merchant_name: ruleFormData.clean_merchant_name,
                 inbox_updated: Array.isArray(response.data?.inbox_updated) ? response.data.inbox_updated : [],
@@ -82,7 +72,7 @@ const RuleWizard = ({ match, rename, subcategory, categories, onClose, onCreated
             {/* --- RULE MODAL (STREAMLINED) --- */}
             {!previewing && (
                 <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-[60] p-4">
-                    <div className="bg-gray-900 border border-purple-500/30 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-200">
+                    <div className="bg-gray-900 border border-purple-500/30 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
                         <div className="p-6 border-b border-gray-800 bg-purple-500/5 flex justify-between items-center">
                             <h2 className="text-xl font-bold text-white flex items-center">
                                 <span className="bg-purple-500/20 p-2 rounded-lg mr-3">
@@ -90,13 +80,9 @@ const RuleWizard = ({ match, rename, subcategory, categories, onClose, onCreated
                                 </span>
                                 Create Rule
                             </h2>
-                            <div className="flex bg-gray-950 rounded-lg p-1 border border-gray-800">
-                                <button onClick={() => setRuleFormData({...ruleFormData, logic_operator: 'AND'})} className={`px-3 py-1 rounded text-xs font-bold transition-colors ${ruleFormData.logic_operator === 'AND' ? 'bg-purple-600 text-white' : 'text-gray-500'}`}>AND</button>
-                                <button onClick={() => setRuleFormData({...ruleFormData, logic_operator: 'OR'})} className={`px-3 py-1 rounded text-xs font-bold transition-colors ${ruleFormData.logic_operator === 'OR' ? 'bg-orange-600 text-white' : 'text-gray-500'}`}>OR</button>
-                            </div>
                         </div>
                         <div className="p-6 space-y-5 text-left max-h-[60vh] overflow-y-auto">
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label htmlFor="ruleName" className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2 block">Rule Name</label>
                                     <input id="ruleName" type="text" className="w-full bg-gray-950 border border-gray-800 p-2 rounded-lg text-white text-sm" value={ruleFormData.rule_name} onChange={e => setRuleFormData({ ...ruleFormData, rule_name: e.target.value })} />
@@ -110,36 +96,7 @@ const RuleWizard = ({ match, rename, subcategory, categories, onClose, onCreated
                                 </div>
                             </div>
                             <div>
-                                <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2 block">Conditions</span>
-                                <div className="space-y-2">
-                                    {ruleFormData.conditions.map((cond, index) => (
-                                        <div key={index} className="flex gap-2 items-center">
-                                            <select aria-label="Condition Field" value={cond.field} onChange={(e) => updateRuleCondition(index, 'field', e.target.value)} className="bg-gray-800 border-gray-700 text-white text-xs rounded p-2 w-1/4">
-                                                <option value="name">Merchant</option>
-                                                <option value="amount">Amount</option>
-                                                <option value="personal_memo">Memo</option>
-                                                <option value="account">Account Name</option>
-                                            </select>
-                                            <select aria-label="Condition Operator" value={cond.operator} onChange={(e) => updateRuleCondition(index, 'operator', e.target.value)} className="bg-gray-800 border-gray-700 text-white text-xs rounded p-2 w-1/4">
-                                                {cond.field === 'amount' ? (<>
-                                                    <option value="exact">Exactly</option>
-                                                    <option value="gt">Over</option>
-                                                    <option value="lt">Under</option>
-                                                </>) : (<>
-                                                    <option value="contains">Contains</option>
-                                                    <option value="exact">Exact Match</option>
-                                                    <option value="startswith">Starts With</option>
-                                                    <option value="endswith">Ends With</option>
-                                                </>)}
-                                            </select>
-                                            <input aria-label="Condition Value" type="text" value={cond.value} onChange={(e) => updateRuleCondition(index, 'value', e.target.value)} className="bg-gray-800 border-gray-700 text-white text-xs rounded p-2 flex-1" placeholder="Value..." />
-                                            <button aria-label="Remove Condition" onClick={() => removeRuleCondition(index)} className="text-red-400 hover:text-red-300 p-1"><TrashIcon className="w-4 h-4" /></button>
-                                        </div>
-                                    ))}
-                                    <button onClick={addRuleCondition} className="text-xs font-bold text-purple-400 hover:text-purple-300 flex items-center mt-2">
-                                        <PlusCircleIcon className="w-4 h-4 mr-1" /> Add Condition
-                                    </button>
-                                </div>
+                                <RuleConditions logic={logic} groups={groups} onChange={(l, g) => { setLogic(l); setGroups(g); }} />
                             </div>
                             <div>
                                 <label htmlFor="ruleRename" className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2 block">Rename Merchant To (Optional)</label>
