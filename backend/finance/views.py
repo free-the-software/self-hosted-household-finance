@@ -333,9 +333,14 @@ class TransactionViewSet(viewsets.ModelViewSet):
                         tx.save()
                         update_count += 1
                         
+            # New transactions waiting in the Import Inbox, as if imported now
+            inbox_ids = rules.apply_to_inbox(rule) if data.get('apply_to_inbox') else []
+
             return Response({
-                'status': 'success', 
-                'message': f"Rule '{rule.rule_name}' created. Updated {update_count} historical transactions."
+                'status': 'success',
+                'message': f"Rule '{rule.rule_name}' created. Updated {update_count} historical transactions.",
+                'updated': update_count,
+                'inbox_updated': inbox_ids,
             })
         except Exception:
             logger.exception("Create rule failed")

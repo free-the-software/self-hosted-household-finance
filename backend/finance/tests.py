@@ -3182,6 +3182,88 @@ class RuleEngineTests(StorageTestCase):
         self.api('post', '/api/transactions/create-rule/', body('AMAZON FRESH', 'AMAZON FRESH'))
         self.assertEqual(self.names_in_order()[:4], ['Other', 'AMAZON PRIME', 'AMAZON FRESH', 'AMAZON'])
 
+    def test_groups_mix_and_with_or(self):
+        from finance.rules import Facts, rule_matches, conditions_problem
+        groups = [
+            {'field': 'name', 'operator': 'contains', 'value': 'AMAZON'},
+            {'logic': 'OR', 'conditions': [
+                {'field': 'amount', 'operator': 'lt', 'value': '20'},
+                {'field': 'personal_memo', 'operator': 'contains', 'value': 'PRIME'},
+            ]},
+        ]
+        facts = lambda name, amount, memo='': Facts(name, Decimal(amount), memo, self.card)
+        self.assertTrue(rule_matches(groups, 'AND', facts('AMAZON MKTPL', '-12.00')), 'Amazon and under 20')
+        self.assertTrue(rule_matches(groups, 'AND', facts('AMAZON MKTPL', '-99.00', 'PRIME VIDEO')), 'Amazon and Prime')
+        self.assertFalse(rule_matches(groups, 'AND', facts('AMAZON MKTPL', '-99.00')), 'Amazon, but neither of the others')
+        self.assertFalse(rule_matches(groups, 'AND', facts('COSTCO', '-5.00')), 'under 20, but not Amazon')
+        # The groups themselves joined by OR: (A and B) or (C)
+        either = [{'logic': 'AND', 'conditions': [{'field': 'name', 'operator': 'contains', 'value': 'SHELL'},
+                                                  {'field': 'amount', 'operator': 'gt', 'value': '30'}]},
+                  {'logic': 'AND', 'conditions': [{'field': 'name', 'operator': 'contains', 'value': 'CHEVRON'}]}]
+        self.assertTrue(rule_matches(either, 'OR', facts('SHELL OIL', '-45.00')))
+        self.assertFalse(rule_matches(either, 'OR', facts('SHELL OIL', '-10.00')))
+        self.assertTrue(rule_matches(either, 'OR', facts('CHEVRON 0042', '-10.00')))
+        # Checked when saved
+        self.assertIsNone(conditions_problem(groups))
+        self.assertIn('at least one', conditions_problem([{'logic': 'OR', 'conditions': []}]))
+        self.assertIn('inside groups', conditions_problem([{'logic': 'OR', 'conditions': [{'logic': 'AND', 'conditions': [groups[0]]}]}]))
+        self.assertIn('AND or OR', conditions_problem([{'logic': 'XOR', 'conditions': [groups[0]]}]))
+        self.assertIn('number', conditions_problem([{'logic': 'OR', 'conditions': [{'field': 'amount', 'operator': 'lt', 'value': 'abc'}]}]))
+        body = {'rule_name': 'Small Amazon', 'subcategory': self.shop.id, 'logic_operator': 'AND', 'conditions': groups}
+        self.assertEqual(self.api('post', '/api/transaction-rules/', body).status_code, 201)
+        self.assertEqual(self.renamed('AMAZON MKTPL', '-12.00'), 'AMAZON MKTPL', 'no rename set, still matches without error')
+        self.assertEqual(self.api('post', '/api/transactions/preview-rule/', {'conditions': groups, 'logic_operator': 'AND'}).status_code, 200)
+
+    def test_grouped_rules_are_checked_for_repeats_and_hidden_rules(self):
+        amazon = ('name', 'contains', 'AMAZON')
+        self.rule('Amazon', amazon)
+        from finance.models import TransactionRule
+        grouped = TransactionRule.objects.create(
+            rule_name='Small Amazon', subcategory=self.shop, position=2, logic_operator='AND',
+            conditions=[{'field': 'name', 'operator': 'contains', 'value': 'AMAZON MKTPL'},
+                        {'logic': 'OR', 'conditions': [{'field': 'amount', 'operator': 'lt', 'value': '20'},
+                                                       {'field': 'personal_memo', 'operator': 'contains', 'value': 'PRIME'}]}])
+        # The same rule written as one group of one condition repeats "Amazon"
+        TransactionRule.objects.create(rule_name='Amazon again', subcategory=self.shop, position=3, logic_operator='OR',
+                                       conditions=[{'logic': 'AND', 'conditions': [{'field': 'name', 'operator': 'contains', 'value': 'amazon'}]}])
+        rows = {row['rule_name']: row for row in self.client.get('/api/transaction-rules/').json()}
+        self.assertEqual(rows['Small Amazon']['shadowed_by']['rule_name'], 'Amazon', 'everything it matches, Amazon matches first')
+        self.assertEqual(rows['Amazon again']['duplicate_of']['rule_name'], 'Amazon')
+        # A rule with alternatives is never assumed to catch everything another does
+        TransactionRule.objects.filter(rule_name__in=['Amazon', 'Amazon again']).delete()
+        self.rule('Under 20 or Prime', ('name', 'contains', 'AMAZON MKTPL'))
+        TransactionRule.objects.filter(rule_name='Under 20 or Prime').update(position=0, conditions=grouped.conditions[1:])
+        rows = {row['rule_name']: row for row in self.client.get('/api/transaction-rules/').json()}
+        self.assertIsNone(rows['Small Amazon']['shadowed_by'])
+
+    def test_a_new_rule_can_go_to_new_transactions_waiting_in_the_inbox(self):
+        from finance.models import StagedTransaction
+        from datetime import date as day
+        row = lambda fitid, name, **extra: StagedTransaction.objects.create(
+            account=self.card, fitid=fitid, date=day(2026, 12, 1), amount=Decimal('-12.00'), name=name, **extra)
+        plain = row('A', 'SQ *BLUE BOTTLE 123')
+        edited = row('B', 'SQ *BLUE BOTTLE 456', edited=True)
+        split = row('C', 'SQ *BLUE BOTTLE 789', splits=[{'subcategory': self.shop.id, 'amount': '-12.00', 'memo': ''}])
+        matched = row('D', 'SQ *BLUE BOTTLE 000', match_type=StagedTransaction.STATUS_MATCH)
+        other = row('E', 'SHELL OIL')
+        body = {'rule_name': 'Blue Bottle', 'subcategory': self.shop.id, 'clean_merchant_name': 'Blue Bottle',
+                'conditions': [{'field': 'name', 'operator': 'contains', 'value': 'blue bottle'}]}
+        response = self.api('post', '/api/transactions/create-rule/', {**body, 'apply_to_inbox': True})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['inbox_updated'], [plain.id])
+        plain.refresh_from_db()
+        self.assertEqual((plain.name, plain.subcategory_id), ('Blue Bottle', self.shop.id))
+        for kept in (edited, split, matched, other):
+            name = kept.name
+            kept.refresh_from_db()
+            self.assertEqual((kept.name, kept.subcategory_id), (name, None), f'{name} is left alone')
+        # Without the choice, the inbox is not touched
+        later = row('F', 'SQ *BLUE BOTTLE 111')
+        response = self.api('post', '/api/transactions/create-rule/', {**body, 'rule_name': 'Again'})
+        self.assertEqual(response.json()['inbox_updated'], [])
+        later.refresh_from_db()
+        self.assertEqual(later.name, 'SQ *BLUE BOTTLE 111')
+
     def test_upgrading_numbers_rules_in_the_order_they_were_tried(self):
         import importlib
         from django.apps import apps

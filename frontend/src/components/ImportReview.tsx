@@ -18,6 +18,8 @@ import { apiFetch } from '../api';
 import CategoryAllocation, { isSplitValid, splitRemaining } from './CategoryAllocation';
 import type { CategoryGroup, SplitLine } from './CategoryAllocation';
 import { askConfirm, notify } from './Dialogs';
+import RuleWizard from './RuleWizard';
+import type { CreatedRule } from './RuleWizard';
 
 interface StagedTransaction {
     id: number;
@@ -94,9 +96,28 @@ const ImportReview = () => {
     const [editMemo, setEditMemo] = useState('');
     const [editSplitMode, setEditSplitMode] = useState(false);
     const [editSplitRows, setEditSplitRows] = useState<SplitLine[]>([]);
+    // Create Rule from this transaction, and what it filled in once made
+    const [makingRule, setMakingRule] = useState(false);
+    const [ruleNote, setRuleNote] = useState('');
+
+    // The new rule's payee and category go into this transaction, ready to save
+    const takeRule = (rule: CreatedRule) => {
+        setMakingRule(false);
+        const filled: string[] = [];
+        if (rule.clean_merchant_name && rule.clean_merchant_name !== editName) { setEditName(rule.clean_merchant_name); filled.push('payee'); }
+        if (rule.subcategory && !editSplitMode && rule.subcategory !== editSubcategory) { setEditSubcategory(rule.subcategory); filled.push('category'); }
+        // Others waiting in the inbox may have taken the rule too
+        const others = rule.inbox_updated.filter(id => id !== editing?.id).length;
+        const also = others > 0 ? ` ${others} other${others === 1 ? '' : 's'} waiting in the inbox ${others === 1 ? 'was' : 'were'} updated too.` : '';
+        if (rule.inbox_updated.length) fetchInbox();
+        setRuleNote((filled.length
+            ? `Rule created. Its ${filled.join(' and ')} ${filled.length > 1 ? 'are' : 'is'} filled in here: Save to keep ${filled.length > 1 ? 'them' : 'it'}.`
+            : 'Rule created. It is used on transactions imported from now on.') + also);
+    };
 
     const openEdit = (staged: StagedTransaction) => {
         setEditing(staged);
+        setRuleNote('');
         // A match not edited yet starts from your entry as it is now
         const entry = (staged.match_type === 'MATCH' || staged.match_type === 'NEAR') && !staged.edited
             ? staged.match_proposal_details : null;
@@ -533,6 +554,7 @@ const ImportReview = () => {
                                 <label htmlFor="stagedMemo" className="block text-xs font-bold text-gray-500 uppercase mb-1">Memo</label>
                                 <textarea id="stagedMemo" value={editMemo} onChange={e => setEditMemo(e.target.value)} rows={2} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2" />
                             </div>
+                            {ruleNote && <p className="text-sm text-green-400" role="status">{ruleNote}</p>}
                             <p className="text-xs text-gray-500">
                                 The date and amount are the bank's and cannot be changed here.
                                 {editing.match_type === 'NEW'
@@ -540,12 +562,24 @@ const ImportReview = () => {
                                     : ' When you approve the match, these replace your entry\'s payee, category, memo and split lines.'}
                             </p>
                         </div>
-                        <div className="p-4 border-t border-gray-800 bg-gray-950 flex justify-end gap-3">
-                            <button onClick={() => setEditing(null)} className="px-4 py-2 text-gray-400 hover:text-white">Cancel</button>
-                            <button onClick={saveEdit} className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg">Save</button>
+                        <div className="p-4 border-t border-gray-800 bg-gray-950 flex justify-between items-center gap-3">
+                            <button onClick={() => setMakingRule(true)}
+                                className="px-4 py-2 bg-purple-900/30 text-purple-400 border border-purple-900/50 rounded-lg text-sm transition-colors hover:bg-purple-900/50">
+                                Create Rule
+                            </button>
+                            <div className="flex gap-3">
+                                <button onClick={() => setEditing(null)} className="px-4 py-2 text-gray-400 hover:text-white">Cancel</button>
+                                <button onClick={saveEdit} className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg">Save</button>
+                            </div>
                         </div>
                     </div>
                 </div>
+            )}
+            {editing && makingRule && (
+                // Matches the bank's own payee name, as rules do on import
+                <RuleWizard match={editing.name} rename={editName}
+                    subcategory={editSplitMode ? null : editSubcategory} categories={categories}
+                    onClose={() => setMakingRule(false)} onCreated={takeRule} inboxDefault />
             )}
 
             {/* --- MANUAL MATCH MODAL (Unchanged) --- */}

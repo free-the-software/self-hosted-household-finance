@@ -12,6 +12,13 @@ How a rule is read:
 - An amount is compared by its size, whatever its sign: "exact 31.40"
   matches a $31.40 charge, which the ledger stores as -31.40.
 - "Memo" looks at both the bank's memo and your own.
+- Conditions can be grouped, one level deep: a group is
+  {"logic": "AND" | "OR", "conditions": [...]}, sitting in the rule's list
+  beside plain conditions, and the rule's own AND/OR joins them. So
+  Merchant contains AMAZON AND (Amount under 20 OR Memo contains PRIME)
+  is [merchant condition, {"logic": "OR", "conditions": [amount, memo]}]
+  with the rule's logic AND. A flat list (every rule made before groups)
+  reads as it always did.
 - Rules are tried from the top of the list and the first that matches
   wins, like an access list. The user arranges the list in Settings → Rules;
   a new rule is placed just above the first rule that would otherwise catch
@@ -81,11 +88,41 @@ def condition_problem(cond):
     return None
 
 
+def is_group(item):
+    return isinstance(item, dict) and 'conditions' in item
+
+
+def group_logic(item):
+    return 'OR' if item.get('logic') == 'OR' else 'AND'
+
+
+def flat_conditions(conditions):
+    """Every condition in a rule, those in groups included."""
+    for item in conditions or []:
+        if is_group(item):
+            yield from (cond for cond in item.get('conditions') or [] if isinstance(cond, dict))
+        elif isinstance(item, dict):
+            yield item
+
+
 def conditions_problem(conditions):
     if not isinstance(conditions, list) or not conditions:
         return 'A rule needs at least one condition.'
-    for cond in conditions:
-        problem = condition_problem(cond)
+    for item in conditions:
+        if is_group(item):
+            inner = item.get('conditions')
+            if item.get('logic', 'AND') not in ('AND', 'OR'):
+                return 'A group joins its conditions with AND or OR.'
+            if not isinstance(inner, list) or not inner:
+                return 'Each group needs at least one condition.'
+            if any(is_group(cond) for cond in inner):
+                return 'Groups cannot be put inside groups.'
+            for cond in inner:
+                problem = condition_problem(cond)
+                if problem:
+                    return problem
+            continue
+        problem = condition_problem(item)
         if problem:
             return problem
     return None
@@ -114,10 +151,21 @@ def condition_matches(cond, facts):
     return False
 
 
+def item_matches(item, facts):
+    """A plain condition, or a group of them joined by the group's own AND/OR."""
+    if is_group(item):
+        inner = [cond for cond in item.get('conditions') or [] if isinstance(cond, dict)]
+        if not inner:
+            return False
+        results = (condition_matches(cond, facts) for cond in inner)
+        return any(results) if group_logic(item) == 'OR' else all(results)
+    return condition_matches(item, facts)
+
+
 def rule_matches(conditions, logic_operator, facts):
     if not conditions:
         return False
-    results = (condition_matches(cond, facts) for cond in conditions)
+    results = (item_matches(item, facts) for item in conditions)
     return any(results) if logic_operator == 'OR' else all(results)
 
 
@@ -153,6 +201,38 @@ def apply_rules(rules, name, amount, memo, account):
     if rule is None:
         return {'name': name or '', 'subcategory': None, 'rule': None}
     return {'name': rule.clean_merchant_name or name or '', 'subcategory': rule.subcategory, 'rule': rule}
+
+
+def apply_to_inbox(rule):
+    """
+    Gives a new rule's payee and category to the matching new transactions
+    waiting in the Import Inbox. Leaves alone any the user has edited or split
+    there, and matches and duplicates (a match keeps the user's own entry).
+    Returns the ids of those changed.
+    """
+    from .models import StagedTransaction
+    if not (rule.clean_merchant_name or rule.subcategory_id):
+        return []
+    changed = []
+    for row in StagedTransaction.objects.filter(match_type=StagedTransaction.STATUS_NEW, edited=False).select_related('account'):
+        if row.splits:
+            continue
+        facts = Facts(row.name, row.amount, f'{row.bank_memo or ""} {row.personal_memo or ""}', row.account.name if row.account_id else '')
+        if not rule_matches(rule.conditions, rule.logic_operator, facts):
+            continue
+        fields = []
+        if rule.clean_merchant_name and row.name != rule.clean_merchant_name:
+            row.name = rule.clean_merchant_name
+            fields.append('name')
+        if rule.subcategory_id and row.subcategory_id != rule.subcategory_id:
+            row.subcategory_id = rule.subcategory_id
+            fields.append('subcategory')
+        if fields:
+            row.save(update_fields=fields)
+            changed.append(row.pk)
+    if changed:
+        record_hits({rule.pk: len(changed)})
+    return changed
 
 
 def record_hits(counts):
@@ -213,12 +293,38 @@ def place_new(rule):
 
 # --- Finding rules that duplicate or hide others, for the Rules tab ---
 
+def _items(rule):
+    """
+    A rule's conditions and how they are joined, with groups of one condition
+    unwrapped and a rule that is a single group read as that group, so the
+    same rule written two ways compares the same. Returns (logic, items).
+    """
+    items = []
+    for item in rule.conditions or []:
+        if is_group(item):
+            inner = [cond for cond in item.get('conditions') or [] if isinstance(cond, dict)]
+            if len(inner) == 1:
+                items.append(inner[0])
+            elif inner:
+                items.append({'logic': group_logic(item), 'conditions': inner})
+        elif isinstance(item, dict):
+            items.append(item)
+    if len(items) == 1 and is_group(items[0]):
+        return group_logic(items[0]), items[0]['conditions']
+    return ('OR' if rule.logic_operator == 'OR' else 'AND'), items
+
+
+def _key(cond):
+    return (('name' if cond.get('field') == 'description' else cond.get('field', 'name')), cond.get('operator', 'contains'), normalize(cond.get('value')))
+
+
 def _signature(rule):
-    conditions = sorted(
-        (('name' if cond.get('field') == 'description' else cond.get('field', 'name')), cond.get('operator', 'contains'), normalize(cond.get('value')))
-        for cond in (rule.conditions or []) if isinstance(cond, dict)
+    logic, items = _items(rule)
+    keys = sorted(
+        ('~group', group_logic(item), tuple(sorted(_key(cond) for cond in item['conditions']))) if is_group(item) else _key(item)
+        for item in items
     )
-    return (rule.logic_operator if len(conditions) > 1 else 'AND', tuple(conditions))
+    return (logic if len(keys) > 1 else 'AND', tuple(keys))
 
 
 def _implies(later, earlier):
@@ -241,17 +347,31 @@ def _implies(later, earlier):
     return False
 
 
-def _all_required(rule):
-    """The conditions that must all hold, or None for an OR rule with several."""
-    conditions = [cond for cond in (rule.conditions or []) if isinstance(cond, dict)]
-    if len(conditions) > 1 and rule.logic_operator == 'OR':
+def _all_required(rule, exact=False):
+    """
+    Conditions that must all hold for the rule to match, or None for an OR
+    rule with several parts. A group of alternatives (OR) inside an AND rule
+    asks for more without naming one condition: left out, unless `exact`,
+    when the rule can't be described by required conditions alone (None).
+    """
+    logic, items = _items(rule)
+    if len(items) > 1 and logic == 'OR':
         return None
-    return conditions
+    required = []
+    for item in items:
+        if not is_group(item):
+            required.append(item)
+        elif group_logic(item) == 'AND':
+            required.extend(item['conditions'])
+        elif exact:
+            return None
+    return required
 
 
 def _covers(broader, narrower):
     """True when every transaction `narrower` matches is also matched by `broader`."""
-    required, conditions = _all_required(broader), _all_required(narrower)
+    # Broader: exactly what it asks for. Narrower: at least these (it may ask more)
+    required, conditions = _all_required(broader, exact=True), _all_required(narrower)
     return bool(required) and bool(conditions) and all(any(_implies(cond, need) for cond in conditions) for need in required)
 
 
