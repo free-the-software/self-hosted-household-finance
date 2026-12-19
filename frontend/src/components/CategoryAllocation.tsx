@@ -57,6 +57,13 @@ const CategoryAllocation = ({
         updateRow(index, 'amount', balancedAmount(splitRows[index]));
     };
 
+    const flipRow = (index: number) => {
+        const value = Number(splitRows[index].amount) || 0;
+        if (value === 0) return;
+        forgetDraft(draftKey(splitRows[index], index));
+        updateRow(index, 'amount', -value);
+    };
+
     const toggleSplit = () => {
         // Turning a split on starts from the current category and the whole amount
         if (!splitMode && splitRows.length === 0) {
@@ -80,8 +87,9 @@ const CategoryAllocation = ({
             {splitMode ? (
                 <div className="bg-gray-800/50 rounded-xl border border-gray-700 p-4 space-y-3">
                     {splitRows.map((row, index) => (
-                        <div key={row.id || index} className="flex gap-2 items-start">
-                            <div className="flex-1 min-w-0">
+                        // On a phone the category takes its own line, the amount and buttons the next
+                        <div key={row.id || index} className="flex flex-wrap sm:flex-nowrap gap-2 items-start">
+                            <div className="w-full sm:w-auto sm:flex-1 min-w-0">
                                 <CategoryPicker
                                     ariaLabel="Split Category"
                                     value={row.subcategory || null}
@@ -91,7 +99,15 @@ const CategoryAllocation = ({
                                     compact
                                 />
                             </div>
-                            <div className="w-24">
+                            <div className="flex items-start gap-2 ml-auto">
+                            {/* ± joined to the amount box: flips the line between money out and money in */}
+                            <div className="flex w-32">
+                                <button type="button" onClick={() => flipRow(index)}
+                                    aria-label="Switch this line between money out and money in"
+                                    title="Switch between money out (−) and money in (+)"
+                                    className="px-2.5 bg-gray-800 border border-r-0 border-gray-600 rounded-l-lg text-white font-bold hover:bg-gray-700">
+                                    ±
+                                </button>
                                 <input aria-label="Split Amount" type="number" step="0.01"
                                     value={drafts[draftKey(row, index)] ?? (Number.isFinite(Number(row.amount)) ? String(row.amount) : '')}
                                     onChange={(e) => {
@@ -103,7 +119,7 @@ const CategoryAllocation = ({
                                         const value = Number.parseFloat(text);
                                         updateRow(index, 'amount', Number.isFinite(value) ? value : 0);
                                     }}
-                                    onBlur={() => forgetDraft(draftKey(row, index))} className="w-full bg-gray-900 border-gray-600 rounded-lg text-white p-2 text-sm text-right font-mono" placeholder="0.00" />
+                                    onBlur={() => forgetDraft(draftKey(row, index))} className="w-full min-w-0 bg-gray-900 border-gray-600 rounded-r-lg text-white p-2 text-sm text-right font-mono" placeholder="0.00" />
                             </div>
                             {/* Shown only while the split doesn't add up; its space is kept so nothing moves */}
                             <button type="button" onClick={() => balanceRow(index)} disabled={valid}
@@ -113,6 +129,7 @@ const CategoryAllocation = ({
                                 <CalculatorIcon className="w-5 h-5" />
                             </button>
                             <button type="button" aria-label="Remove Split Row" onClick={() => removeRow(index)} className="p-2 text-gray-500 hover:text-red-400"><TrashIcon className="w-5 h-5" /></button>
+                            </div>
                         </div>
                     ))}
                     <div className="flex justify-between items-center pt-2 border-t border-gray-700 mt-2">
