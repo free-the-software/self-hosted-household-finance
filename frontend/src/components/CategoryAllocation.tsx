@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { CalculatorIcon, PlusCircleIcon, TrashIcon } from '@heroicons/react/24/outline';
 import CategoryPicker from './CategoryPicker';
+import { NO_SPINNERS } from './inputStyles';
 
 // The category of a transaction, or its split across several categories.
 // Shared by the register's edit window and the Import Inbox's.
@@ -119,7 +120,7 @@ const CategoryAllocation = ({
                                         const value = Number.parseFloat(text);
                                         updateRow(index, 'amount', Number.isFinite(value) ? value : 0);
                                     }}
-                                    onBlur={() => forgetDraft(draftKey(row, index))} className="w-full min-w-0 bg-gray-900 border-gray-600 rounded-r-lg text-white p-2 text-sm text-right font-mono" placeholder="0.00" />
+                                    onBlur={() => forgetDraft(draftKey(row, index))} className={`w-full min-w-0 bg-gray-900 border-gray-600 rounded-r-lg text-white p-2 text-sm text-right font-mono ${NO_SPINNERS}`} placeholder="0.00" />
                             </div>
                             {/* Shown only while the split doesn't add up; its space is kept so nothing moves */}
                             <button type="button" onClick={() => balanceRow(index)} disabled={valid}
