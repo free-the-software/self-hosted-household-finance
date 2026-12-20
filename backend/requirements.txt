@@ -20,7 +20,7 @@ pillow==13.0.0
 
 # --- Packages those depend on ---
 APScheduler==3.11.3
-asgiref==3.13.0
+asgiref==3.14.0
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
@@ -33,4 +33,4 @@ six==1.17.0
 sqlparse==0.6.1
 typing_extensions==4.16.0
 tzlocal==5.4.5
-urllib3==2.8.0
+urllib3==2.8.1
