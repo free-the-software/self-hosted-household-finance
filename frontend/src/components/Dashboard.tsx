@@ -144,8 +144,12 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                         <div className="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"
                             role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={spent}
                             aria-label={`${row.category} ${income ? 'received' : 'spent'}`}>
-                            {/* Over budget is bad for spending, good for income */}
-                            <div className={`h-full rounded-full ${over ? (income ? 'bg-green-500' : 'bg-red-500') : 'bg-blue-500'}`} style={{ width: `${share * 100}%` }} />
+                            {/* Spending: green with room to spare, yellow from 90% of the budget up to
+                                exactly on it (nothing left), red over. Income: more than budgeted is good news */}
+                            <div className={`h-full rounded-full ${income
+                                ? (over ? 'bg-green-500' : 'bg-blue-500')
+                                : over ? 'bg-red-500' : budget > 0 && spent >= budget * 0.9 ? 'bg-yellow-400' : budget > 0 ? 'bg-green-500' : 'bg-blue-500'}`}
+                                style={{ width: `${share * 100}%` }} />
                         </div>
                         <div className="flex justify-between text-xs mt-1 gap-3">
                             <span className="text-gray-300 font-mono">{money(spent)} {income ? 'received' : 'spent'}</span>
