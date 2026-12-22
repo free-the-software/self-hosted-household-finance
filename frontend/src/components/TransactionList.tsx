@@ -15,6 +15,7 @@ import { useTour } from './Tour';
 import CategoryAllocation, { splitRemaining as splitRemainingOf, isSplitValid as splitAddsUp } from './CategoryAllocation';
 import { askConfirm, notify } from './Dialogs';
 import RuleWizard from './RuleWizard';
+import { NO_SPINNERS } from './inputStyles';
 
 // --- INTERFACES ---
 interface SubCategory { id: number; name: string; }
@@ -347,7 +348,7 @@ const TransactionList = () => {
                         </button>
                         <div>
                             <label htmlFor="txAmount" className="block text-xs font-bold text-gray-500 uppercase mb-1">Amount</label>
-                            <input id="txAmount" type="number" step="0.01" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: Number.parseFloat(e.target.value) })} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2" />
+                            <input id="txAmount" type="number" step="0.01" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: Number.parseFloat(e.target.value) })} className={`w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 ${NO_SPINNERS}`} />
                             {Number(formData.amount) !== 0 && Number.isFinite(Number(formData.amount)) && (
                                 <p className="text-xs text-gray-500 mt-1">{Number(formData.amount) < 0 ? 'Money out' : 'Money in'}</p>
                             )}

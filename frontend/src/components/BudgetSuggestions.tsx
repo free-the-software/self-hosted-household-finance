@@ -4,6 +4,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type React from 'react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
+import { NO_SPINNERS } from './inputStyles';
 import api from '../api';
 import { notify } from './Dialogs';
 
@@ -42,7 +43,6 @@ const APPROACHES: [Approach, string][] = [
 const money = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const cents = (value: number) => Math.round(value * 100) / 100;
 // Number boxes without the browser's up and down arrows (typing still works)
-const NO_SPINNERS = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Budgets are positive, for income and expenses alike: the minus key (and the
 // number box's other non-digits) is ignored, and a pasted minus is dropped
