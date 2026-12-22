@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // This file is part of Save More Money, under the GNU AGPL v3 or later: see LICENSE.
 import {
-    CreditCardIcon, ArrowDownTrayIcon, ChartBarIcon, Cog6ToothIcon, HomeIcon, ScaleIcon,
+    CreditCardIcon, ArrowDownTrayIcon, ChartBarIcon, ChartPieIcon, Cog6ToothIcon, HomeIcon, ScaleIcon,
 } from '@heroicons/react/24/outline';
 import type { ComponentType, SVGProps } from 'react';
 
@@ -15,6 +15,7 @@ export interface MenuItem { name: string; href: string; icon: ComponentType<SVGP
 export const MENU: MenuItem[] = [
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     { name: 'Budget to Actual', href: '/budget', icon: ChartBarIcon },
+    { name: 'Reports', href: '/reports', icon: ChartPieIcon },
     { name: 'Net Worth', href: '/net-worth', icon: ScaleIcon },
     { name: 'Transactions', href: '/transactions', icon: CreditCardIcon },
     { name: 'Import Inbox', href: '/import', icon: ArrowDownTrayIcon },

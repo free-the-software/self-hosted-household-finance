@@ -47,6 +47,8 @@ urlpatterns = [
     path('backups/<int:pk>/', views.backup_file, name='backup-file'),
     path('net-worth/', views.net_worth, name='net-worth'),
     path('dashboard/', views.dashboard_overview, name='dashboard'),
+    path('reports/', views.reports_overview, name='reports'),
+    path('reports/cash-flow/', views.cash_flow_statement, name='cash-flow'),
     
     # 3. Add the Router URLs LAST
     path('', include(router.urls)),

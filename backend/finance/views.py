@@ -33,7 +33,7 @@ from .serializers import (
 )
 from .services import apply_tax_split, reclassify_staged, suggest_receipt_matches
 from .csv_import import decide_signs, mostly_money_in
-from . import account_order, dashboard, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
+from . import account_order, cashflow, dashboard, reports, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
 from .throttles import VisitorLimit, UserLimit, UploadLimit, HeavyLimit
 from .models import RetentionRun, Backup, BackupSettings
 from django.conf import settings
@@ -1489,6 +1489,44 @@ def dashboard_overview(request):
         'recent': TransactionSerializer(recent, many=True).data,
         'upcoming': dashboard.upcoming_recurring(today),
     })
+
+
+@api_view(['GET'])
+def reports_overview(request):
+    """
+    Income and spending between two dates (finance/reports.py):
+    ?start=YYYY-MM-DD&end=YYYY-MM-DD, both required, at most 10 years apart.
+    """
+    dates = {}
+    for name in ('start', 'end'):
+        try:
+            dates[name] = date.fromisoformat(request.query_params.get(name, ''))
+        except ValueError:
+            return Response({'error': f'{name} must be a date like 2026-01-31.'}, status=status.HTTP_400_BAD_REQUEST)
+    if dates['start'] > dates['end']:
+        return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
+    if (dates['end'] - dates['start']).days > 3660:
+        return Response({'error': 'Choose a range of at most 10 years.'}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(reports.report(dates['start'], dates['end']))
+
+
+@api_view(['GET'])
+def cash_flow_statement(request):
+    """
+    The cash flow statement, direct method (finance/cashflow.py):
+    ?start=YYYY-MM-DD&end=YYYY-MM-DD, both required, at most 10 years apart.
+    """
+    dates = {}
+    for name in ('start', 'end'):
+        try:
+            dates[name] = date.fromisoformat(request.query_params.get(name, ''))
+        except ValueError:
+            return Response({'error': f'{name} must be a date like 2026-01-31.'}, status=status.HTTP_400_BAD_REQUEST)
+    if dates['start'] > dates['end']:
+        return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
+    if (dates['end'] - dates['start']).days > 3660:
+        return Response({'error': 'Choose a range of at most 10 years.'}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(cashflow.statement(dates['start'], dates['end']))
 
 
 @api_view(['GET'])

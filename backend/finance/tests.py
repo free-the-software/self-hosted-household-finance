@@ -4146,3 +4146,115 @@ class DashboardTests(StorageTestCase):
         self.assertEqual(response.status_code, 200)
         for key in ('month', 'budget', 'spending', 'recent', 'upcoming'):
             self.assertIn(key, response.json())
+
+
+class ReportTests(StorageTestCase):
+    """Reports count income and spending as Budget to Actual does, over any dates."""
+
+    def setUp(self):
+        super().setUp()
+        from finance.models import Category, SubCategory, TransactionSplit
+        food = Category.objects.create(name='Food', type='EXP')
+        self.groceries = SubCategory.objects.create(name='Groceries', category=food)
+        self.dining = SubCategory.objects.create(name='Dining', category=food)
+        self.rent = SubCategory.objects.create(name='Rent', category=Category.objects.create(name='Housing', type='EXP'))
+        self.salary = SubCategory.objects.create(name='Salary', category=Category.objects.create(name='Work', type='INC'))
+        card = Account.objects.create(name='Card')
+        tx = lambda fitid, day, amount, sub: Transaction.objects.create(
+            account=card, fitid=fitid, dtposted=day, trnamt=Decimal(amount), name=fitid, subcategory=sub, status='C')
+        tx('PAY-1', date(2026, 10, 1), '3000.00', self.salary)
+        tx('PAY-2', date(2026, 11, 1), '3000.00', self.salary)
+        tx('RENT-1', date(2026, 10, 2), '-1500.00', self.rent)
+        tx('RENT-2', date(2026, 11, 2), '-1500.00', self.rent)
+        tx('SHOP', date(2026, 10, 5), '-200.00', self.groceries)
+        tx('REFUND', date(2026, 11, 6), '20.00', self.groceries)
+        tx('XFER', date(2026, 11, 7), '-900.00', None)
+        split = tx('SPLIT', date(2026, 11, 8), '-100.00', self.groceries)
+        TransactionSplit.objects.create(transaction=split, subcategory=self.groceries, amount=Decimal('-60.00'))
+        TransactionSplit.objects.create(transaction=split, subcategory=self.dining, amount=Decimal('-40.00'))
+        tx('LATER', date(2026, 12, 1), '-999.00', self.rent)
+
+    def test_a_range_by_category_and_month(self):
+        response = self.client.get('/api/reports/?start=2026-10-01&end=2026-11-30')
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(Decimal(str(data['totals']['income'])), Decimal('6000.00'))
+        self.assertEqual(Decimal(str(data['totals']['expenses'])), Decimal('3280.00'), 'rent 3000 + groceries 240 + dining 40; no transfer')
+        self.assertEqual(Decimal(str(data['totals']['savings_rate'])), Decimal('45.3'))
+        self.assertEqual([row['category'] for row in data['expenses']], ['Housing', 'Food'])
+        food = data['expenses'][1]
+        self.assertEqual([(s['name'], Decimal(str(s['amount']))) for s in food['subcategories']],
+                         [('Groceries', Decimal('240.00')), ('Dining', Decimal('40.00'))], 'split lines by their own sub-category; the refund lowers it')
+        self.assertEqual([(m['month'], Decimal(str(m['expenses']))) for m in data['months']],
+                         [('2026-10-01', Decimal('1700.00')), ('2026-11-01', Decimal('1580.00'))])
+
+    def test_dates_are_checked(self):
+        self.assertEqual(self.client.get('/api/reports/?start=2026-11-30&end=2026-10-01').status_code, 400)
+        self.assertEqual(self.client.get('/api/reports/?start=junk&end=2026-10-01').status_code, 400)
+        self.assertEqual(self.client.get('/api/reports/?start=2000-01-01&end=2026-10-01').status_code, 400)
+
+
+class CashFlowStatementTests(StorageTestCase):
+    """The cash flow statement, direct method, adds up from beginning to ending cash."""
+
+    def setUp(self):
+        super().setUp()
+        from finance.models import Category, SubCategory, TransactionSplit
+        self.salary = SubCategory.objects.create(name='Salary', category=Category.objects.create(name='Work', type='INC'))
+        home = Category.objects.create(name='Home', type='EXP')
+        self.food = SubCategory.objects.create(name='Groceries', category=Category.objects.create(name='Food', type='EXP'))
+        self.interest = SubCategory.objects.create(name='Mortgage Interest', category=home)
+        transfers = Category.objects.create(name='Transfers', type='XFR')
+        self.principal = SubCategory.objects.create(name='Loan Principal', category=transfers, role='loan_principal')
+        self.checking = Account.objects.create(name='Checking', account_type='CHECKING')
+        self.savings = Account.objects.create(name='Savings', account_type='SAVINGS')
+        self.card = Account.objects.create(name='Visa', account_type='CREDIT CARD')
+        self.brokerage = Account.objects.create(name='Brokerage', account_type='BROKERAGE')
+        self.n = 0
+
+        def tx(account, day, amount, sub=None, status='C'):
+            self.n += 1
+            return Transaction.objects.create(account=account, fitid=f'T{self.n}', dtposted=day, trnamt=Decimal(amount),
+                                              name=f'T{self.n}', subcategory=sub, status=status)
+
+        def transfer(source, target, day, amount):
+            a, b = tx(source, day, f'-{amount}'), tx(target, day, amount)
+            a.linked_transaction, b.linked_transaction = b, a
+            a.save(); b.save()
+
+        tx(self.checking, date(2026, 9, 15), '1000.00', self.salary)          # before: the opening cash
+        tx(self.checking, date(2026, 10, 1), '3000.00', self.salary)
+        tx(self.checking, date(2026, 10, 3), '-200.00', self.food)
+        tx(self.card, date(2026, 10, 4), '-450.00', self.food)                # on the card: not cash
+        transfer(self.checking, self.card, date(2026, 10, 20), '500.00')       # paying the card: operating
+        transfer(self.checking, self.savings, date(2026, 10, 21), '300.00')    # between cash accounts: not a flow
+        transfer(self.checking, self.brokerage, date(2026, 10, 22), '400.00')  # investing
+        loan = tx(self.checking, date(2026, 10, 25), '-1000.00')
+        TransactionSplit.objects.create(transaction=loan, subcategory=self.principal, amount=Decimal('-700.00'))
+        TransactionSplit.objects.create(transaction=loan, subcategory=self.interest, amount=Decimal('-300.00'))
+        tx(self.checking, date(2026, 10, 26), '-50.00', self.food, status='P')  # pending: not yet cash
+
+    def test_inflows_and_outflows_add_up(self):
+        response = self.client.get('/api/reports/cash-flow/?start=2026-10-01&end=2026-10-31')
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        amount = lambda value: Decimal(str(value))
+        rows = lambda side: {row['category']: (amount(row['amount']), {sub['name']: amount(sub['amount']) for sub in row['subcategories']})
+                             for row in data[side]}
+        self.assertEqual(rows('inflows'), {'Work': (Decimal('3000.00'), {'Salary': Decimal('3000.00')})})
+        out = rows('outflows')
+        self.assertEqual(out['Food'], (Decimal('200.00'), {'Groceries': Decimal('200.00')}), 'paid in cash; the card charge is not cash')
+        self.assertEqual(out['Home'], (Decimal('300.00'), {'Mortgage Interest': Decimal('300.00')}))
+        self.assertEqual(out['Credit card payments'], (Decimal('500.00'), {'Visa': Decimal('500.00')}))
+        self.assertEqual(out['Investments'], (Decimal('400.00'), {'Brokerage': Decimal('400.00')}))
+        self.assertEqual(out['Loan principal'][0], Decimal('700.00'))
+        self.assertNotIn('Uncategorized', out, 'the move to savings stays within cash')
+        self.assertEqual(amount(data['beginning_cash']), Decimal('1000.00'))
+        self.assertEqual(amount(data['totals']['inflows']), Decimal('3000.00'))
+        self.assertEqual(amount(data['totals']['outflows']), Decimal('2100.00'))
+        self.assertEqual(amount(data['totals']['net_change']), Decimal('900.00'))
+        self.assertEqual(amount(data['ending_cash']), Decimal('1900.00'), 'checking 1600 and savings 300')
+        self.assertEqual(amount(data['unexplained']), Decimal('0.00'))
+
+    def test_dates_are_checked(self):
+        self.assertEqual(self.client.get('/api/reports/cash-flow/?start=2026-10-31&end=2026-10-01').status_code, 400)
