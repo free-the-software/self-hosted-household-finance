@@ -378,7 +378,7 @@ const NetWorth = () => {
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-3">
                     <h2 className="text-sm font-bold text-gray-300">Assets and loans</h2>
-                    <Link to="/settings" className="text-xs text-blue-400 hover:text-blue-300 underline">Add or edit them in Settings → Accounts</Link>
+                    <Link to="/settings" title="Add or edit them in Settings → Accounts" className="text-xs text-blue-400 hover:text-blue-300 underline">Add/Edit</Link>
                 </div>
                 {holdings.length === 0 && <p className="text-sm text-gray-500">None yet. Add your home, vehicles, investments and loans in Settings → Accounts to see your full net worth.</p>}
                 <div className="divide-y divide-gray-800">
