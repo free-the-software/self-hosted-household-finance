@@ -30,6 +30,7 @@ It's for people who want the kind of tracking a desktop finance program gives, w
 * **Dashboard.** This month at a glance: income, expenses, savings rate, budget by category, spending against last month, net worth, recent transactions and bills coming up.
 * **Reports.** An Income Statement and a Cash Flow Statement for any dates, each as a flow diagram, bars or a table, by category and sub-category.
 * **Accounts, net worth, loans and equity.** Every account grouped into assets and liabilities, net worth over time, loans and their payment history, and the equity in a home or car against its loan.
+* **On your phone.** A phone layout you can add to your home screen like an app, no app store; see [On your phone](#on-your-phone).
 * **Several users, one ledger.** Each person has their own login; admins manage users. Optional single sign-on through Authentik.
 * **Backups built in.** Encrypted database and full backups, on a schedule or on demand, with old ones cleared out by the rules you set (the newest two of each kind are always kept), and a script to copy them to another computer.
 * **Receipt reading (optional add-on, beta).** Drop photos of receipts in, and the app reads the store, date, total and tax and suggests the transaction each belongs to. See [The receipt reader](#the-receipt-reader).
@@ -112,6 +113,24 @@ Reads photos of receipts (store, date, total, tax) and suggests the transaction 
 Running on its own, sign-in is a username and password on the app's own sign-in page (see [Users and passwords](#users-and-passwords)). Behind a reverse proxy you can switch to single sign-on with Authentik; see [Authentication](#-authentication). Plain HTTP is fine on your own computer; for anything reachable over a network, put the app behind a reverse proxy with HTTPS.
 
 `docker-compose.traefik.yml` expects a running Traefik on the external Docker network `traefik_default`, entrypoints named `https` and `http`, and a certificate resolver named `cloudflare`; change those names in the file if yours differ.
+
+### On your phone
+
+There's no app store app: the app itself is made for phones. On a phone it shows a bottom tab bar (Dashboard, Transactions, Budget, Accounts, More), a transaction list grouped by day, and a **+** button for adding a transaction.
+
+To put it on your home screen like an app, open its address on the phone and:
+
+* **iPhone or iPad (Safari):** Share → **Add to Home Screen**.
+* **Android (Chrome):** menu → **Install app**.
+
+It then opens full screen with its own icon, and updates whenever you update the server. Nothing is stored on the phone: it reads everything live from your server, so it needs a connection.
+
+| Your setup | On the phone |
+|---|---|
+| Behind a reverse proxy with **HTTPS** (Traefik, or any other) | Installs fully on iPhone and Android. With single sign-on, the Authentik sign-in opens inside the app and returns to it; the first time, sign in once, as an installed app keeps its own sign-in, separate from the browser's. |
+| **Plain HTTP** on your home network (`http://<server>:8080`) | Works in the phone's browser; on iPhone, Add to Home Screen works too. Android only installs from HTTPS, so there it's a shortcut that opens in Chrome. Passwords and data cross your Wi-Fi unencrypted, so use this only on a network you trust. |
+
+**Away from home,** the phone has to reach your server: be on your home network, or connect to it through your own VPN. Don't open the app to the internet. If your server's name only resolves on your home network (local DNS), point the phone's DNS at your home DNS server while on the VPN.
 
 ## 🗄️ Storage & Retention
 

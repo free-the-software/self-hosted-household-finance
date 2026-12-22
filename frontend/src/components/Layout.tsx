@@ -11,8 +11,9 @@ import {
     ArrowsUpDownIcon,
     ChevronUpIcon,
     ChevronDownIcon,
+    EllipsisHorizontalIcon,
 } from '@heroicons/react/24/outline';
-import { MENU, SETTINGS_ITEM, orderMenu } from './menu';
+import { MENU, SETTINGS_ITEM, orderMenu, PHONE_TABS } from './menu';
 import api, { logout } from '../api';
 import { useTour, tourWasSeen } from './Tour';
 import { notify } from './Dialogs';
@@ -77,11 +78,13 @@ const Layout = () => {
     };
 
     return (
-        <div className="flex flex-col h-screen bg-black text-white">
+        // 100dvh: the phone's real screen height (100vh hides the page bottom behind mobile toolbars)
+        <div className="flex flex-col h-screen h-[100dvh] bg-black text-white">
             
             {/* --- TOP HEADER --- */}
-            <header className="bg-gray-900 border-b border-gray-800 flex-shrink-0 h-16 relative z-10">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-start gap-4">
+            {/* Installed on a phone the app runs edge to edge: the header starts below the status bar and notch */}
+            <header className="bg-gray-900 border-b border-gray-800 flex-shrink-0 relative z-10 pt-[env(safe-area-inset-top)]">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-start gap-4">
                     
                     {/* 1. Hamburger Button */}
                     <button 
@@ -134,7 +137,7 @@ const Layout = () => {
                     />
 
                     {/* Sidebar Panel */}
-                    <div className="fixed inset-y-0 left-0 w-64 bg-gray-900 shadow-2xl flex flex-col border-r border-gray-800 animate-slide-in">
+                    <div className="fixed inset-y-0 left-0 w-64 bg-gray-900 shadow-2xl flex flex-col border-r border-gray-800 animate-slide-in pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
                         
                         {/* Header inside Sidebar */}
                         <div className="flex items-center justify-between px-4 h-16 border-b border-gray-800">
@@ -241,12 +244,33 @@ const Layout = () => {
 
             {/* --- MAIN CONTENT AREA --- */}
             <div className="flex-1 overflow-hidden bg-black relative">
-                <main className="h-full overflow-y-auto p-4 sm:p-6 lg:p-8">
+                <main className="h-full overflow-y-auto px-3 py-4 sm:p-6 lg:p-8">
                     <div className="max-w-7xl mx-auto">
                         <Outlet />
                     </div>
                 </main>
             </div>
+
+            {/* --- PHONE TAB BAR: the most used pages under the thumb; More opens the full menu --- */}
+            <nav className="md:hidden flex-shrink-0 bg-gray-900 border-t border-gray-800 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
+                <div className="grid grid-cols-5">
+                    {PHONE_TABS.map(tab => {
+                        const active = location.pathname === tab.href;
+                        return (
+                            <Link key={tab.href} to={tab.href} aria-current={active ? 'page' : undefined}
+                                className={`flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] ${active ? 'text-blue-400' : 'text-gray-400'}`}>
+                                <tab.icon className="w-6 h-6" />
+                                {tab.short}
+                            </Link>
+                        );
+                    })}
+                    <button onClick={() => setIsNavOpen(true)}
+                        className="flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] text-[11px] text-gray-400">
+                        <EllipsisHorizontalIcon className="w-6 h-6" />
+                        More
+                    </button>
+                </div>
+            </nav>
 
         </div>
     );
