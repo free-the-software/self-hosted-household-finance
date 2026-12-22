@@ -497,9 +497,6 @@ const NetWorth = () => {
                             </tr>
                         </tbody>
                     </table>
-                    {!holdings.length && (
-                        <p className="text-xs text-gray-500 mt-4">Add your home, vehicles, investments and loans in Settings → Accounts to see your full net worth.</p>
-                    )}
                 </div>
                 );
             })()}
