@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // This file is part of Save More Money, under the GNU AGPL v3 or later: see LICENSE.
 import {
-    CreditCardIcon, ArrowDownTrayIcon, ChartBarIcon, Cog6ToothIcon, ScaleIcon,
+    CreditCardIcon, ArrowDownTrayIcon, ChartBarIcon, ChartPieIcon, Cog6ToothIcon, HomeIcon, ScaleIcon,
 } from '@heroicons/react/24/outline';
 import type { ComponentType, SVGProps } from 'react';
 
@@ -13,19 +13,24 @@ import type { ComponentType, SVGProps } from 'react';
 export interface MenuItem { name: string; href: string; icon: ComponentType<SVGProps<SVGSVGElement>>; }
 
 export const MENU: MenuItem[] = [
+    { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     { name: 'Budget to Actual', href: '/budget', icon: ChartBarIcon },
-    { name: 'Net Worth', href: '/net-worth', icon: ScaleIcon },
+    { name: 'Reports', href: '/reports', icon: ChartPieIcon },
+    { name: 'Accounts', href: '/accounts', icon: ScaleIcon },
     { name: 'Transactions', href: '/transactions', icon: CreditCardIcon },
     { name: 'Import Inbox', href: '/import', icon: ArrowDownTrayIcon },
     { name: 'Receipt Inbox', href: '/receipts', icon: ArrowDownTrayIcon },
 ];
 export const SETTINGS_ITEM: MenuItem = { name: 'Settings', href: '/settings', icon: Cog6ToothIcon };
 // Where the app opens for someone who hasn't reordered the menu
-export const DEFAULT_START = '/transactions';
+export const DEFAULT_START = '/dashboard';
 
 // The pages in a saved order: those it names first, then any it doesn't
 // (added since it was saved) in their usual place at the end
+// Pages that moved: an order saved before keeps them in their place
+const MOVED: Record<string, string> = { '/net-worth': '/accounts' };
+
 export const orderMenu = (saved: string[] = []): MenuItem[] => {
-    const known = saved.map(href => MENU.find(item => item.href === href)).filter((item): item is MenuItem => !!item);
+    const known = saved.map(href => MENU.find(item => item.href === (MOVED[href] ?? href))).filter((item): item is MenuItem => !!item);
     return [...known, ...MENU.filter(item => !known.includes(item))];
 };

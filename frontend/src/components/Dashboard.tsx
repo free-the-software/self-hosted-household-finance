@@ -1,0 +1,366 @@
+// Copyright (C) 2026 free-the-software
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// This file is part of Save More Money, under the GNU AGPL v3 or later: see LICENSE.
+import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ArrowPathIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import api from '../api';
+
+// The Dashboard: this month at a glance (finance/dashboard.py, /api/dashboard/),
+// with net worth from /api/net-worth/. Every figure is counted the way Budget
+// to Actual and the Accounts page count it, so the pages agree.
+
+// Chart colours, checked for colour-blind separation and contrast on the
+// app's dark background: this month blue (as on Accounts), last month red,
+// its area filled at half strength
+const THIS_MONTH = '#3987e5';
+const LAST_MONTH = '#e66767';
+const GRID = '#374151';
+const AXIS_TEXT = '#9ca3af';
+const SURFACE = '#111827';
+
+interface Month { income: string; expenses: string; net: string; savings_rate: string | null; income_budget: string; expense_budget: string; }
+interface BudgetRow { category: string; budget: string; spent: string; }
+interface Spending { this_month: string[]; last_month: string[]; days_in_month: number; spent: string; last_month_by_today: string; last_month_total: string; }
+interface Recent { id: number; date: string; description: string; amount: string; subcategory_name?: string | null; account_name: string; splits?: unknown[]; linked_transaction?: number | null; }
+interface Upcoming { id: number; name: string; amount: string; date: string; account_name: string; subcategory_name: string | null; }
+interface Overview { today: string; month: Month; budget: Record<'EXP' | 'INC', BudgetRow[]>; spending: Spending; recent: Recent[]; upcoming: Upcoming[]; }
+interface NetPoint { date: string; net_worth: string; }
+
+const money = (value: number, cents = false) => value.toLocaleString('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0,
+});
+const compact = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
+const asDate = (iso: string) => new Date(iso + 'T00:00:00');
+const shortDate = (iso: string) => asDate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const RANGES: [string, string, number | null][] = [['1M', '1 month', 1], ['3M', '3 months', 3], ['1Y', '1 year', 12], ['ALL', 'All', null]];
+
+const Card = ({ title, aside, action, children }: { title: string; aside?: ReactNode; action?: ReactNode; children: ReactNode }) => (
+    <section className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+        <header className="px-5 py-4 border-b border-gray-800 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-white font-bold">
+                {title}{aside && <span className="ml-2 text-sm font-normal text-gray-400">{aside}</span>}
+            </h2>
+            {action}
+        </header>
+        <div className="p-5">{children}</div>
+    </section>
+);
+
+const SeeAll = ({ to, children }: { to: string; children: ReactNode }) => (
+    <Link to={to} className="text-xs font-bold text-blue-400 hover:text-blue-300 flex items-center gap-0.5">
+        {children}<ChevronRightIcon className="w-3.5 h-3.5" />
+    </Link>
+);
+
+const Tile = ({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: 'good' | 'bad' }) => (
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</p>
+        <p className={`text-2xl font-bold font-mono mt-1 ${tone === 'good' ? 'text-green-400' : tone === 'bad' ? 'text-red-400' : 'text-white'}`}>{value}</p>
+        {note && <p className="text-xs text-gray-500 mt-1">{note}</p>}
+    </div>
+);
+
+// --- Spending so far, this month beside last ---
+const SpendingTooltip = ({ active, payload }: any) => {
+    if (!active || !payload?.length) return null;
+    const row = payload[0].payload;
+    return (
+        <div className="bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+            <p className="text-gray-400 mb-1">Day {row.day}</p>
+            {row.thisMonth !== null && <p className="text-white font-mono"><span className="inline-block w-3 h-0.5 align-middle mr-1.5" style={{ background: THIS_MONTH }} />This month {money(row.thisMonth, true)}</p>}
+            {row.lastMonth !== null && <p className="text-gray-300 font-mono"><span className="inline-block w-3 h-0.5 align-middle mr-1.5" style={{ background: LAST_MONTH }} />Last month {money(row.lastMonth, true)}</p>}
+        </div>
+    );
+};
+
+const SpendingChart = ({ spending }: { spending: Spending }) => {
+    const length = Math.max(spending.days_in_month, spending.last_month.length);
+    const rows = Array.from({ length }, (_, i) => ({
+        day: i + 1,
+        thisMonth: i < spending.this_month.length ? Number(spending.this_month[i]) : null,
+        lastMonth: i < spending.last_month.length ? Number(spending.last_month[i]) : null,
+    }));
+    const lastIndex = spending.this_month.length - 1;
+    const spent = Number(spending.spent);
+    const before = Number(spending.last_month_by_today);
+    const difference = spent - before;
+    return (
+        <>
+            <p className="text-sm text-gray-300 mb-3">
+                {difference === 0 ? 'The same as' : `${money(Math.abs(difference))} ${difference > 0 ? 'more than' : 'less than'}`} by this day last month
+                <span className="text-gray-500"> ({money(before)}; {money(Number(spending.last_month_total))} for the whole month)</span>
+            </p>
+            <div className="h-56" role="img"
+                aria-label={`Spending so far this month ${money(spent)}, against ${money(before)} by the same day last month.`}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                        <CartesianGrid stroke={GRID} strokeDasharray="2 4" vertical={false} />
+                        <XAxis dataKey="day" tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }}
+                            interval="preserveStartEnd" minTickGap={20} tickFormatter={day => `Day ${day}`} />
+                        <YAxis tickFormatter={compact} tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
+                        <Tooltip content={<SpendingTooltip />} cursor={{ stroke: '#6b7280', strokeWidth: 1 }} />
+                        <Area type="monotone" dataKey="lastMonth" stroke={LAST_MONTH} strokeWidth={2} fill={LAST_MONTH} fillOpacity={0.5}
+                            activeDot={{ r: 4, fill: LAST_MONTH, stroke: SURFACE, strokeWidth: 2 }} isAnimationActive={false} connectNulls={false} />
+                        <Line type="monotone" dataKey="thisMonth" stroke={THIS_MONTH} strokeWidth={2} connectNulls={false} isAnimationActive={false}
+                            activeDot={{ r: 5, fill: THIS_MONTH, stroke: SURFACE, strokeWidth: 2 }}
+                            // Only today's point is marked
+                            dot={(props: any) => props.index === lastIndex
+                                ? <circle key="today" cx={props.cx} cy={props.cy} r={5} fill={THIS_MONTH} stroke={SURFACE} strokeWidth={2} />
+                                : <g key={props.index} />} />
+                    </ComposedChart>
+                </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap gap-4 mt-2 text-xs text-gray-400" aria-hidden="true">
+                <span className="flex items-center gap-1.5"><svg width="18" height="4"><line x1="0" y1="2" x2="18" y2="2" stroke={THIS_MONTH} strokeWidth="2" /></svg>This month</span>
+                <span className="flex items-center gap-1.5"><svg width="18" height="4"><line x1="0" y1="2" x2="18" y2="2" stroke={LAST_MONTH} strokeWidth="2" /></svg>Last month</span>
+            </div>
+        </>
+    );
+};
+
+// --- Budget, by category: expenses (spent) or income (received) ---
+const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) => {
+    const [all, setAll] = useState(false);
+    const shown = all ? rows : rows.slice(0, 6);
+    if (!rows.length) return <p className="text-sm text-gray-500">{income ? 'No income budgeted or received this month yet.' : 'Nothing budgeted or spent this month yet.'}</p>;
+    return (
+        <ul className="space-y-4">
+            {shown.map(row => {
+                const budget = Number(row.budget), spent = Number(row.spent);
+                const over = budget > 0 && spent > budget;
+                const share = budget > 0 ? Math.min(spent / budget, 1) : spent > 0 ? 1 : 0;
+                const left = budget - spent;
+                return (
+                    <li key={row.category}>
+                        <div className="flex justify-between text-sm gap-3">
+                            <span className="text-white truncate">{row.category}</span>
+                            <span className="text-gray-400 shrink-0">{budget > 0 ? `${money(budget)} budget` : 'Not budgeted'}</span>
+                        </div>
+                        <div className="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"
+                            role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={spent}
+                            aria-label={`${row.category} ${income ? 'received' : 'spent'}`}>
+                            {/* Over budget is bad for spending, good for income */}
+                            <div className={`h-full rounded-full ${over ? (income ? 'bg-green-500' : 'bg-red-500') : 'bg-blue-500'}`} style={{ width: `${share * 100}%` }} />
+                        </div>
+                        <div className="flex justify-between text-xs mt-1 gap-3">
+                            <span className="text-gray-300 font-mono">{money(spent)} {income ? 'received' : 'spent'}</span>
+                            {budget > 0 && (
+                                <span className={`font-mono ${over ? `${income ? 'text-green-400' : 'text-red-400'} font-bold` : 'text-gray-400'}`}>
+                                    {income
+                                        ? (over ? `${money(-left)} above budget` : `${money(left)} left`)
+                                        : (over ? `${money(-left)} over` : `${money(left)} left`)}
+                                </span>
+                            )}
+                        </div>
+                    </li>
+                );
+            })}
+            {rows.length > 6 && (
+                <li><button onClick={() => setAll(!all)} className="text-xs font-bold text-blue-400 hover:text-blue-300">
+                    {all ? 'Show fewer' : `Show all ${rows.length}`}
+                </button></li>
+            )}
+        </ul>
+    );
+};
+
+// --- Net worth over a range ---
+const NetWorthTooltip = ({ active, payload }: any) => {
+    if (!active || !payload?.length) return null;
+    const row = payload[0].payload;
+    return (
+        <div className="bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl">
+            <p className="text-gray-400 mb-1">{asDate(row.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+            <p className="text-white font-bold font-mono">{money(row.net)}</p>
+        </div>
+    );
+};
+
+const NetWorthCard = () => {
+    const [range, setRange] = useState('3M');
+    const [points, setPoints] = useState<NetPoint[] | null>(null);
+    useEffect(() => {
+        const months = RANGES.find(([key]) => key === range)?.[2];
+        const start = new Date();
+        if (months) start.setMonth(start.getMonth() - months);
+        setPoints(null);
+        api.get('/net-worth/', { params: months ? { start: iso(start) } : {} })
+            .then(res => setPoints(res.data.points || []))
+            .catch(() => setPoints([]));
+    }, [range]);
+    const rows = useMemo(() => (points || []).map(p => ({ date: p.date, net: Number(p.net_worth) })), [points]);
+    const latest = rows[rows.length - 1]?.net ?? 0;
+    const change = rows.length > 1 ? latest - rows[0].net : 0;
+    return (
+        <Card title="Net worth" aside={rows.length ? money(latest) : undefined}
+            action={
+                <div className="flex bg-gray-950 rounded-lg p-1 border border-gray-800" role="group" aria-label="Net worth range">
+                    {RANGES.map(([key, label]) => (
+                        <button key={key} onClick={() => setRange(key)} aria-pressed={range === key} title={label}
+                            className={`px-2.5 py-1 rounded text-xs font-bold ${range === key ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300'}`}>{key}</button>
+                    ))}
+                </div>
+            }>
+            {points === null ? <p className="text-sm text-gray-500 h-56">Loading...</p>
+                : rows.length < 2 ? <p className="text-sm text-gray-500 py-8 text-center">Not enough history to draw a chart yet.</p> : (
+                    <>
+                        <p className="text-sm mb-3">
+                            <span className={change >= 0 ? 'text-green-400' : 'text-red-400'}>{change >= 0 ? '▲' : '▼'} {money(Math.abs(change))}</span>
+                            <span className="text-gray-500"> over {RANGES.find(([key]) => key === range)?.[1].toLowerCase()}</span>
+                        </p>
+                        <div className="h-56" role="img" aria-label={`Net worth ${money(latest)}, ${change >= 0 ? 'up' : 'down'} ${money(Math.abs(change))} over the range.`}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <AreaChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                                    <defs>
+                                        <linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stopColor={THIS_MONTH} stopOpacity={0.25} />
+                                            <stop offset="100%" stopColor={THIS_MONTH} stopOpacity={0} />
+                                        </linearGradient>
+                                    </defs>
+                                    <CartesianGrid stroke={GRID} strokeDasharray="2 4" vertical={false} />
+                                    <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false}
+                                        axisLine={{ stroke: GRID }} minTickGap={28} />
+                                    <YAxis tickFormatter={compact} tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={false} width={56}
+                                        domain={['auto', 'auto']} />
+                                    {rows.some(r => r.net < 0) && <ReferenceLine y={0} stroke="#6b7280" />}
+                                    <Tooltip content={<NetWorthTooltip />} cursor={{ stroke: '#6b7280', strokeWidth: 1 }} />
+                                    <Area type="monotone" dataKey="net" stroke={THIS_MONTH} strokeWidth={2} fill="url(#netFill)" isAnimationActive={false}
+                                        activeDot={{ r: 5, fill: THIS_MONTH, stroke: SURFACE, strokeWidth: 2 }} />
+                                </AreaChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </>
+                )}
+        </Card>
+    );
+};
+
+const Dashboard = () => {
+    const navigate = useNavigate();
+    const [data, setData] = useState<Overview | null>(null);
+    const [error, setError] = useState('');
+    // The Budget card shows expenses or income
+    const [budgetKind, setBudgetKind] = useState<'EXP' | 'INC'>('EXP');
+    const load = () => {
+        setError('');
+        api.get('/dashboard/').then(res => setData(res.data)).catch(() => setError('The dashboard could not be loaded.'));
+    };
+    useEffect(load, []);
+
+    // Opens the transaction in the register's edit window (TransactionList)
+    const openTransaction = (tx: Recent) => {
+        sessionStorage.setItem('pendingEditTx', JSON.stringify(tx));
+        navigate('/transactions');
+    };
+
+    const monthName = data ? asDate(data.today).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
+    const month = data?.month;
+    const net = Number(month?.net ?? 0);
+
+    return (
+        <div className="max-w-7xl mx-auto space-y-6">
+            <div className="flex items-end justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-bold text-white">Dashboard</h1>
+                    {monthName && <p className="text-sm text-gray-400">{monthName} so far</p>}
+                </div>
+                <button onClick={load} className="text-gray-500 hover:text-white p-2" aria-label="Refresh" title="Refresh">
+                    <ArrowPathIcon className="w-5 h-5" />
+                </button>
+            </div>
+            {error && <p className="text-red-400" role="alert">{error}</p>}
+            {!data ? (!error && <p className="text-gray-500">Loading...</p>) : (
+                <>
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        <Tile label="Income" value={money(Number(month!.income))}
+                            note={Number(month!.income_budget) > 0 ? `of ${money(Number(month!.income_budget))} budgeted` : undefined} />
+                        <Tile label="Expenses" value={money(Number(month!.expenses))}
+                            note={Number(month!.expense_budget) > 0 ? `of ${money(Number(month!.expense_budget))} budgeted` : undefined} />
+                        <Tile label="Net" value={`${net < 0 ? '−' : '+'}${money(Math.abs(net))}`} tone={net < 0 ? 'bad' : 'good'}
+                            note={net < 0 ? 'Spent more than earned' : 'Left over'} />
+                        <Tile label="Savings rate" value={month!.savings_rate === null ? '—' : `${month!.savings_rate}%`}
+                            note={month!.savings_rate === null ? 'No income yet this month' : 'Of income kept'} />
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                        <div className="space-y-6">
+                            <Card title="Budget" aside={monthName} action={
+                                <div className="flex items-center gap-3">
+                                    <select value={budgetKind} onChange={e => setBudgetKind(e.target.value as 'EXP' | 'INC')} aria-label="Show expenses or income"
+                                        className="bg-gray-800 border border-gray-700 rounded-lg text-white text-sm py-1 pl-2 pr-8">
+                                        <option value="EXP">Expenses</option>
+                                        <option value="INC">Income</option>
+                                    </select>
+                                    <SeeAll to="/budget">Budget to Actual</SeeAll>
+                                </div>
+                            }>
+                                <BudgetBars key={budgetKind} rows={data.budget[budgetKind] || []} income={budgetKind === 'INC'} />
+                            </Card>
+                            <NetWorthCard />
+                        </div>
+                        <div className="space-y-6">
+                            <Card title="Spending" aside={`${money(Number(data.spending.spent))} so far`}>
+                                <SpendingChart spending={data.spending} />
+                            </Card>
+                            <Card title="Recent transactions" action={<SeeAll to="/transactions">All transactions</SeeAll>}>
+                                {!data.recent.length ? <p className="text-sm text-gray-500">No transactions yet.</p> : (
+                                    <ul className="-my-2 divide-y divide-gray-800">
+                                        {data.recent.map(tx => {
+                                            const amount = Number(tx.amount);
+                                            const category = tx.linked_transaction ? 'Transfer'
+                                                : (tx.splits?.length ?? 0) > 0 ? `Split (${tx.splits!.length})`
+                                                : tx.subcategory_name || 'Uncategorized';
+                                            return (
+                                                <li key={tx.id}>
+                                                    <button onClick={() => openTransaction(tx)} className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-gray-800/40 rounded-lg px-1">
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="text-white truncate">{tx.description}</p>
+                                                            <p className="text-xs text-gray-500 truncate">
+                                                                {shortDate(tx.date)} · <span className={category === 'Uncategorized' ? 'text-amber-300' : ''}>{category}</span> · {tx.account_name}
+                                                            </p>
+                                                        </div>
+                                                        <span className={`font-mono shrink-0 ${amount < 0 ? 'text-gray-200' : 'text-green-400'}`}>{money(amount, true)}</span>
+                                                        <ChevronRightIcon className="w-4 h-4 text-gray-600 shrink-0" />
+                                                    </button>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                )}
+                            </Card>
+                            <Card title="Coming up" aside="next 30 days" action={<SeeAll to="/settings?tab=recurring">Recurring</SeeAll>}>
+                                {!data.upcoming.length ? <p className="text-sm text-gray-500">No recurring transactions due in the next 30 days.</p> : (
+                                    <ul className="-my-2 divide-y divide-gray-800">
+                                        {data.upcoming.map(item => {
+                                            const amount = Number(item.amount);
+                                            return (
+                                                <li key={`${item.id}-${item.date}`} className="flex items-center gap-3 py-2.5 px-1">
+                                                    <div className="w-12 shrink-0 text-center">
+                                                        <p className="text-[10px] uppercase text-gray-500">{asDate(item.date).toLocaleDateString('en-US', { month: 'short' })}</p>
+                                                        <p className="text-lg font-bold text-white leading-none">{asDate(item.date).getDate()}</p>
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="text-white truncate">{item.name}</p>
+                                                        <p className="text-xs text-gray-500 truncate">{item.subcategory_name || 'Uncategorized'} · {item.account_name}</p>
+                                                    </div>
+                                                    <span className={`font-mono shrink-0 ${amount < 0 ? 'text-gray-200' : 'text-green-400'}`}>{money(amount, true)}</span>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                )}
+                            </Card>
+                        </div>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+};
+
+export default Dashboard;

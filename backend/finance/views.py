@@ -33,7 +33,7 @@ from .serializers import (
 )
 from .services import apply_tax_split, reclassify_staged, suggest_receipt_matches
 from .csv_import import decide_signs, mostly_money_in
-from . import account_order, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
+from . import account_order, cashflow, dashboard, reports, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
 from .throttles import VisitorLimit, UserLimit, UploadLimit, HeavyLimit
 from .models import RetentionRun, Backup, BackupSettings
 from django.conf import settings
@@ -1461,6 +1461,72 @@ def net_worth(request):
     if dates.get('start') and dates.get('end') and dates['start'] > dates['end']:
         return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
     return Response(networth.history(**dates))
+
+
+@api_view(['GET'])
+def dashboard_overview(request):
+    """
+    The Dashboard (finance/dashboard.py): this month's totals as Budget to
+    Actual counts them, budget against spending by category, spending so far
+    beside last month's, the most recent transactions, and recurring ones due
+    in the next 30 days. Net worth comes from /api/net-worth/.
+    """
+    today = date.today()
+    month = budget_summary(today.year, today.month, today.month)
+    totals = month['summary']
+    income, expenses = totals['income_actual'], -totals['expense_actual']
+    recent = transactions_with_details().filter(dtposted__lte=today).order_by('-dtposted', '-id')[:6]
+    return Response({
+        'today': today,
+        'month': {
+            'income': income, 'expenses': expenses, 'net': income - expenses,
+            # Of each dollar earned, how much was kept
+            'savings_rate': round((income - expenses) / income * 100, 1) if income > 0 else None,
+            'income_budget': totals['income_budget'], 'expense_budget': totals['expense_budget'],
+        },
+        'budget': {kind: dashboard.budget_by_category(month['rows'], kind) for kind in ('EXP', 'INC')},
+        'spending': dashboard.spending_pace(today),
+        'recent': TransactionSerializer(recent, many=True).data,
+        'upcoming': dashboard.upcoming_recurring(today),
+    })
+
+
+@api_view(['GET'])
+def reports_overview(request):
+    """
+    Income and spending between two dates (finance/reports.py):
+    ?start=YYYY-MM-DD&end=YYYY-MM-DD, both required, at most 10 years apart.
+    """
+    dates = {}
+    for name in ('start', 'end'):
+        try:
+            dates[name] = date.fromisoformat(request.query_params.get(name, ''))
+        except ValueError:
+            return Response({'error': f'{name} must be a date like 2026-01-31.'}, status=status.HTTP_400_BAD_REQUEST)
+    if dates['start'] > dates['end']:
+        return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
+    if (dates['end'] - dates['start']).days > 3660:
+        return Response({'error': 'Choose a range of at most 10 years.'}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(reports.report(dates['start'], dates['end']))
+
+
+@api_view(['GET'])
+def cash_flow_statement(request):
+    """
+    The cash flow statement, direct method (finance/cashflow.py):
+    ?start=YYYY-MM-DD&end=YYYY-MM-DD, both required, at most 10 years apart.
+    """
+    dates = {}
+    for name in ('start', 'end'):
+        try:
+            dates[name] = date.fromisoformat(request.query_params.get(name, ''))
+        except ValueError:
+            return Response({'error': f'{name} must be a date like 2026-01-31.'}, status=status.HTTP_400_BAD_REQUEST)
+    if dates['start'] > dates['end']:
+        return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
+    if (dates['end'] - dates['start']).days > 3660:
+        return Response({'error': 'Choose a range of at most 10 years.'}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(cashflow.statement(dates['start'], dates['end']))
 
 
 @api_view(['GET'])
