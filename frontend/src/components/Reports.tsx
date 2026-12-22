@@ -405,9 +405,14 @@ const FlowDiagram = ({ inflows, outflows, labels, show }: { inflows: Row[]; outf
         const target = link && nodes[link.target], source = link && nodes[link.source];
         const colour = colourOf(target?.kind === 'hub' ? source : target);
         const { sourceX, targetX, sourceY, targetY, sourceControlX, targetControlX, linkWidth } = props;
+        // A filled band, not one thick stroke: a stroke's edge stays square to
+        // the curve, so a wide, steep stream bulged past the bar it runs into
+        const half = Math.max(linkWidth, 1) / 2;
+        const edge = (dy: number) => `${sourceControlX},${sourceY + dy} ${targetControlX},${targetY + dy} ${targetX},${targetY + dy}`;
+        const back = (dy: number) => `${targetControlX},${targetY + dy} ${sourceControlX},${sourceY + dy} ${sourceX},${sourceY + dy}`;
         return (
-            <path d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
-                fill="none" stroke={colour} strokeOpacity={0.25} strokeWidth={Math.max(linkWidth, 1)} />
+            <path d={`M${sourceX},${sourceY - half} C${edge(-half)} L${targetX},${targetY + half} C${back(half)} Z`}
+                fill={colour} fillOpacity={0.25} stroke="none" />
         );
     };
     const FlowTooltip = ({ active, payload }: any) => {
