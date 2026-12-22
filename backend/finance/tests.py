@@ -4089,3 +4089,60 @@ class LoanPaymentTests(StorageTestCase):
         self.assertIn('account', self.pay(m, {'date': '2026-03-01', 'principal': '10'}).json()['error'])
         self.assertEqual(self.api('post', f"/api/holdings/{m['id']}/escrow-payment/", {'date': '2026-03-01', 'amount': '5', 'kind': 'insurance'}).status_code, 400,
                          'expense mode has no escrow account')
+
+
+class DashboardTests(StorageTestCase):
+    """The Dashboard counts spending as Budget to Actual does, and lists what's due."""
+
+    def setUp(self):
+        super().setUp()
+        from finance.models import Category, SubCategory, TransactionSplit
+        self.food = SubCategory.objects.create(name='Groceries', category=Category.objects.create(name='Food', type='EXP'))
+        self.pay = SubCategory.objects.create(name='Salary', category=Category.objects.create(name='Income', type='INC'))
+        self.card = Account.objects.create(name='Card')
+        tx = lambda fitid, day, amount, sub: Transaction.objects.create(
+            account=self.card, fitid=fitid, dtposted=day, trnamt=Decimal(amount), name=fitid, subcategory=sub, status='C')
+        tx('NOV-1', date(2026, 11, 3), '-40.00', self.food)
+        tx('NOV-2', date(2026, 11, 28), '-60.00', self.food)
+        tx('DEC-1', date(2026, 12, 2), '-25.00', self.food)
+        tx('REFUND', date(2026, 12, 4), '5.00', self.food)
+        tx('PAY', date(2026, 12, 1), '3000.00', self.pay)
+        # Not spending: a transfer has no expense category
+        tx('XFER', date(2026, 12, 3), '-500.00', None)
+        split = tx('SPLIT', date(2026, 12, 3), '-30.00', self.food)
+        TransactionSplit.objects.create(transaction=split, subcategory=self.food, amount=Decimal('-20.00'))
+        TransactionSplit.objects.create(transaction=split, subcategory=self.pay, amount=Decimal('-10.00'))
+
+    def test_spending_runs_beside_last_month(self):
+        from finance.dashboard import spending_pace
+        pace = spending_pace(date(2026, 12, 5))
+        self.assertEqual([str(v) for v in pace['this_month']], ['0.00', '25.00', '45.00', '40.00', '40.00'],
+                         'split lines by their own category; a refund lowers it; the transfer is left out')
+        self.assertEqual(len(pace['last_month']), 30)
+        self.assertEqual(pace['last_month_by_today'], Decimal('40.00'))
+        self.assertEqual(pace['last_month_total'], Decimal('100.00'))
+        self.assertEqual(pace['spent'], Decimal('40.00'))
+
+    def test_budget_by_category_and_upcoming_recurring(self):
+        from finance.dashboard import budget_by_category, upcoming_recurring
+        from finance.models import Budget, RecurringTransaction
+        Budget.objects.create(subcategory=self.food, year=2026, month=12, amount=Decimal('300.00'))
+        rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
+        rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
+        self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00')}])
+        self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00')}],
+                         'income received, less the split line filed under it')
+        RecurringTransaction.objects.create(name='Rent', amount=Decimal('-1500'), account=self.card, frequency='MONTHLY', start_date=date(2026, 12, 20))
+        RecurringTransaction.objects.create(name='Gym', amount=Decimal('-30'), account=self.card, frequency='WEEKLY', start_date=date(2026, 11, 30))
+        RecurringTransaction.objects.create(name='Old', amount=Decimal('-9'), account=self.card, frequency='MONTHLY', start_date=date(2026, 12, 10), is_active=False)
+        due = upcoming_recurring(date(2026, 12, 5), days=30)
+        self.assertEqual([(item['name'], item['date']) for item in due][:3],
+                         [('Gym', date(2026, 12, 7)), ('Gym', date(2026, 12, 14)), ('Rent', date(2026, 12, 20))],
+                         'a date already passed moves on to the next; inactive ones are left out')
+        self.assertNotIn('Old', [item['name'] for item in due])
+
+    def test_the_dashboard_answers(self):
+        response = self.client.get('/api/dashboard/')
+        self.assertEqual(response.status_code, 200)
+        for key in ('month', 'budget', 'spending', 'recent', 'upcoming'):
+            self.assertIn(key, response.json())

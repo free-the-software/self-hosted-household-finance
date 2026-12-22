@@ -16,6 +16,7 @@ import ReceiptInbox from './components/ReceiptsInbox'; // Ensure this path is co
 import Settings from './components/Settings'; // New Settings Page
 import NetWorth from './components/NetWorth';
 import StartPage from './components/StartPage';
+import Dashboard from './components/Dashboard';
 import { TourProvider } from './components/Tour';
 import tourSteps from './components/tourSteps';
 import Dialogs from './components/Dialogs';
@@ -34,6 +35,7 @@ function App() {
             
             {/* The front door opens the first page in the user's menu */}
             <Route path="/" element={<StartPage />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/transactions" element={<TransactionList />} />
             
             {/* MAIN PAGES */}

@@ -188,7 +188,7 @@ const NetWorth = () => {
                     className="w-full text-left flex items-center gap-3 bg-red-950/40 border border-red-500/50 hover:border-red-400 rounded-2xl p-4">
                     <ArrowTrendingDownIcon className="w-6 h-6 text-red-400 shrink-0" />
                     <span className="text-sm text-red-100">
-                        <span className="font-bold">{nameOf(o.id)}</span> is forecast to go below zero{' '}
+                        <span className="font-bold">{nameOf(o.id)}</span> forecasted to go below zero{' '}
                         {o.deficit_date ? `on ${dayLabel(o.deficit_date)}` : 'now'} (lowest {money(Number(o.projected_balance))}).
                         <span className="underline ml-2">See its transactions</span>
                     </span>

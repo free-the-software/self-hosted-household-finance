@@ -128,7 +128,7 @@ const tourSteps: TourStep[] = [
         target: 'networth-title',
         body: <>
             <p>Everything you own minus everything you owe, over any period, with each account's balance and outlook.</p>
-            <p>Bank balances come from your imports. Your home, vehicles and loans come from Settings → Accounts; record loan payments here to keep them current. If an account is forecast to go below zero, a red warning shows on every page.</p>
+            <p>Bank balances come from your imports. Your home, vehicles and loans come from Settings → Accounts; record loan payments here to keep them current. If an account is forecasted to go below zero, a red warning shows on every page.</p>
         </>,
     },
     {

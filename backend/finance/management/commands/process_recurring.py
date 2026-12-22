@@ -6,7 +6,7 @@ import hashlib
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from datetime import timedelta
-from dateutil.relativedelta import relativedelta
+from finance.recurring import next_due
 from finance.models import RecurringTransaction, Transaction
 
 logger = logging.getLogger(__name__)
@@ -82,23 +82,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f'--- Finished. Successfully processed {count} recurring occurrences. ---'))
 
     def calculate_next_date(self, current_date, frequency):
-        """Calculates the next due date based on frequency."""
-        if frequency == 'WEEKLY':
-            return current_date + timedelta(weeks=1)
-        elif frequency == 'BIWEEKLY':
-            return current_date + timedelta(weeks=2)
-        elif frequency == 'SEMI_MONTHLY':
-            # Standardizes on the 1st and 15th of the month to prevent length-of-month drift
-            if current_date.day < 15:
-                return current_date.replace(day=15)
-            else:
-                next_month = current_date + relativedelta(months=1)
-                return next_month.replace(day=1)
-        elif frequency == 'MONTHLY':
-            return current_date + relativedelta(months=1)
-        elif frequency == 'SEMI_ANNUALLY':
-            return current_date + relativedelta(months=6)
-        elif frequency == 'ANNUALLY':
-            return current_date + relativedelta(years=1)
-        
-        return current_date
+        """Calculates the next due date based on frequency (finance/recurring.py)."""
+        return next_due(current_date, frequency)

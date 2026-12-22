@@ -33,7 +33,7 @@ from .serializers import (
 )
 from .services import apply_tax_split, reclassify_staged, suggest_receipt_matches
 from .csv_import import decide_signs, mostly_money_in
-from . import account_order, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
+from . import account_order, dashboard, budget_planning, budget_suggestions, categories, system, forecast, loans, networth, receipt_reader, retention, backups, rules
 from .throttles import VisitorLimit, UserLimit, UploadLimit, HeavyLimit
 from .models import RetentionRun, Backup, BackupSettings
 from django.conf import settings
@@ -1461,6 +1461,34 @@ def net_worth(request):
     if dates.get('start') and dates.get('end') and dates['start'] > dates['end']:
         return Response({'error': 'The start date is after the end date.'}, status=status.HTTP_400_BAD_REQUEST)
     return Response(networth.history(**dates))
+
+
+@api_view(['GET'])
+def dashboard_overview(request):
+    """
+    The Dashboard (finance/dashboard.py): this month's totals as Budget to
+    Actual counts them, budget against spending by category, spending so far
+    beside last month's, the most recent transactions, and recurring ones due
+    in the next 30 days. Net worth comes from /api/net-worth/.
+    """
+    today = date.today()
+    month = budget_summary(today.year, today.month, today.month)
+    totals = month['summary']
+    income, expenses = totals['income_actual'], -totals['expense_actual']
+    recent = transactions_with_details().filter(dtposted__lte=today).order_by('-dtposted', '-id')[:6]
+    return Response({
+        'today': today,
+        'month': {
+            'income': income, 'expenses': expenses, 'net': income - expenses,
+            # Of each dollar earned, how much was kept
+            'savings_rate': round((income - expenses) / income * 100, 1) if income > 0 else None,
+            'income_budget': totals['income_budget'], 'expense_budget': totals['expense_budget'],
+        },
+        'budget': {kind: dashboard.budget_by_category(month['rows'], kind) for kind in ('EXP', 'INC')},
+        'spending': dashboard.spending_pace(today),
+        'recent': TransactionSerializer(recent, many=True).data,
+        'upcoming': dashboard.upcoming_recurring(today),
+    })
 
 
 @api_view(['GET'])
