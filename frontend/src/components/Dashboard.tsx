@@ -10,10 +10,10 @@ import api from '../api';
 
 // The Dashboard: this month at a glance (finance/dashboard.py, /api/dashboard/),
 // with net worth from /api/net-worth/. Every figure is counted the way Budget
-// to Actual and Net Worth count it, so the pages agree.
+// to Actual and the Accounts page count it, so the pages agree.
 
 // Chart colours, checked for colour-blind separation and contrast on the
-// app's dark background: this month blue (as on Net Worth), last month red,
+// app's dark background: this month blue (as on Accounts), last month red,
 // its area filled at half strength
 const THIS_MONTH = '#3987e5';
 const LAST_MONTH = '#e66767';

@@ -7,7 +7,7 @@ import api from '../api';
 
 // An account's transactions in date order with the running balance, from
 // the bank's balance through everything pending and scheduled. Opened from
-// the Cash Flow page and from the Net Worth page's list of accounts.
+// the Accounts page's list of accounts.
 
 interface LedgerRow {
   id: number | string;

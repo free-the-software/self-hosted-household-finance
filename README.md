@@ -27,7 +27,9 @@ It's for people who want the kind of tracking a desktop finance program gives, w
 * **Balances you can trust.** Each account shows whether its balance is **bank verified** (from the bank's own figure) or **calculated** from its transactions.
 * **Budgets.** Budget to Actual by month and for the year, and a plan for next year's budget built from what you actually spent.
 * **Forecasts.** Each account's balance projected from your regular bills and income, with a warning before one would go below zero.
-* **Net worth, loans and equity.** Assets, loans and their payment history, and the equity in a home or car against its loan.
+* **Dashboard.** This month at a glance: income, expenses, savings rate, budget by category, spending against last month, net worth, recent transactions and bills coming up.
+* **Reports.** An Income Statement and a Cash Flow Statement for any dates, each as a flow diagram, bars or a table, by category and sub-category.
+* **Accounts, net worth, loans and equity.** Every account grouped into assets and liabilities, net worth over time, loans and their payment history, and the equity in a home or car against its loan.
 * **Several users, one ledger.** Each person has their own login; admins manage users. Optional single sign-on through Authentik.
 * **Backups built in.** Encrypted database and full backups, on a schedule or on demand, with old ones cleared out by the rules you set (the newest two of each kind are always kept), and a script to copy them to another computer.
 * **Receipt reading (optional add-on, beta).** Drop photos of receipts in, and the app reads the store, date, total and tax and suggests the transaction each belongs to. See [The receipt reader](#the-receipt-reader).

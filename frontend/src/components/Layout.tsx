@@ -106,7 +106,7 @@ const Layout = () => {
                     <span className="font-bold">Shortfall ahead:</span> {a.name} forecasted to go below zero{' '}
                     {a.deficit_date ? `on ${new Date(a.deficit_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : 'now'}
                     {' '}(lowest {Number(a.projected_balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}).{' '}
-                    <Link to={`/net-worth?account=${a.id}`} className="underline hover:text-white">See its transactions</Link>
+                    <Link to={`/accounts?account=${a.id}`} className="underline hover:text-white">See its transactions</Link>
                 </div>
             ))}
             {diskWarning && (

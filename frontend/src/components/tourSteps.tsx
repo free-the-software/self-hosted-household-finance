@@ -123,11 +123,11 @@ const tourSteps: TourStep[] = [
         body: <p>Pick a month, or {b('Year to date')}, to see what came in and went out in each subcategory against its budget, and your savings (income less expenses). Click a month's budget amount to change it, or an amount spent to see the transactions behind it.</p>,
     },
     {
-        title: 'Net worth',
-        route: '/net-worth',
+        title: 'Accounts',
+        route: '/accounts',
         target: 'networth-title',
         body: <>
-            <p>Everything you own minus everything you owe, over any period, with each account's balance and outlook.</p>
+            <p>Every account, grouped into assets and liabilities, with your net worth (everything you own minus everything you owe) over any period, and each account's balance and outlook.</p>
             <p>Bank balances come from your imports. Your home, vehicles and loans come from Settings → Accounts; record loan payments here to keep them current. If an account is forecasted to go below zero, a red warning shows on every page.</p>
         </>,
     },

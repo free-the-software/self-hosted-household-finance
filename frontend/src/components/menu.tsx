@@ -16,7 +16,7 @@ export const MENU: MenuItem[] = [
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     { name: 'Budget to Actual', href: '/budget', icon: ChartBarIcon },
     { name: 'Reports', href: '/reports', icon: ChartPieIcon },
-    { name: 'Net Worth', href: '/net-worth', icon: ScaleIcon },
+    { name: 'Accounts', href: '/accounts', icon: ScaleIcon },
     { name: 'Transactions', href: '/transactions', icon: CreditCardIcon },
     { name: 'Import Inbox', href: '/import', icon: ArrowDownTrayIcon },
     { name: 'Receipt Inbox', href: '/receipts', icon: ArrowDownTrayIcon },
@@ -27,7 +27,10 @@ export const DEFAULT_START = '/dashboard';
 
 // The pages in a saved order: those it names first, then any it doesn't
 // (added since it was saved) in their usual place at the end
+// Pages that moved: an order saved before keeps them in their place
+const MOVED: Record<string, string> = { '/net-worth': '/accounts' };
+
 export const orderMenu = (saved: string[] = []): MenuItem[] => {
-    const known = saved.map(href => MENU.find(item => item.href === href)).filter((item): item is MenuItem => !!item);
+    const known = saved.map(href => MENU.find(item => item.href === (MOVED[href] ?? href))).filter((item): item is MenuItem => !!item);
     return [...known, ...MENU.filter(item => !known.includes(item))];
 };

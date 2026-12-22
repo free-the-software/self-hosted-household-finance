@@ -60,11 +60,29 @@ const rangeStart = (key: RangeKey): string | null => {
     return iso(d);
 };
 
-// The order and titles of the account groups (the server says which group each is in)
-const GROUP_TITLES: [string, string][] = [
-    ['checking', 'Checking accounts'], ['savings', 'Savings accounts'], ['investments', 'Investments'], ['property', 'Homes and vehicles'],
-    ['other_assets', 'Other assets'], ['credit_cards', 'Credit cards'], ['loans', 'Loans'], ['other', 'Other accounts'],
+// The table is a balance sheet: assets, then liabilities, each in these
+// sections, in this order. Escrow is money the lender holds for you: an asset
+type Side = 'assets' | 'liabilities';
+const SECTIONS: [Side, string, string][] = [
+    ['assets', 'checking', 'Checking accounts'], ['assets', 'savings', 'Savings accounts'], ['assets', 'investments', 'Investments'],
+    ['assets', 'homes', 'Homes'], ['assets', 'vehicles', 'Vehicles'], ['assets', 'escrow', 'Escrow accounts'],
+    ['assets', 'other_assets', 'Other assets'], ['assets', 'other_in', 'Other accounts'],
+    ['liabilities', 'credit_cards', 'Credit cards'], ['liabilities', 'mortgages', 'Mortgages'], ['liabilities', 'auto_loans', 'Auto loans'],
+    ['liabilities', 'loans', 'Personal and other loans'], ['liabilities', 'other_owed', 'Other accounts'],
 ];
+// Which section an account goes in: by its group, refined by what it is
+const sectionOf = (account: AccountInfo, holding: Holding | undefined, balance: number): string => {
+    if (account.type === 'ESCROW') return 'escrow';
+    if (holding?.kind === 'home') return 'homes';
+    if (holding?.kind === 'vehicle') return 'vehicles';
+    if (holding?.kind === 'mortgage' || (!holding && account.type === 'MORTGAGE')) return 'mortgages';
+    if (holding?.kind === 'auto_loan') return 'auto_loans';
+    switch (account.group) {
+        case 'checking': case 'savings': case 'investments': case 'other_assets': case 'credit_cards': case 'loans': return account.group;
+        case 'property': return 'other_assets';
+        default: return balance < 0 ? 'other_owed' : 'other_in';
+    }
+};
 // The quick updates offered beside each asset or loan
 type EntryMode = 'value' | 'statement' | 'escrow-statement' | 'escrow-payment';
 const ENTRY_LABELS: Record<EntryMode, string> = {
@@ -79,7 +97,7 @@ const ChartTooltip = ({ active, payload }: any) => {
             <p className="text-gray-400 mb-1">{p.label}</p>
             <p className="text-white font-bold font-mono">Net worth {money(p.net)}</p>
             <p className="text-gray-300 font-mono">Assets {money(p.assets)}</p>
-            <p className="text-gray-300 font-mono">Debts {money(p.debts)}</p>
+            <p className="text-gray-300 font-mono">Liabilities {money(Math.abs(p.debts))}</p>
         </div>
     );
 };
@@ -179,7 +197,7 @@ const NetWorth = () => {
 
     return (
         <div className="p-6 space-y-6 max-w-7xl mx-auto">
-            <h1 data-tour="networth-title" className="text-3xl font-bold text-white tracking-tight">Net Worth</h1>
+            <h1 data-tour="networth-title" className="text-3xl font-bold text-white tracking-tight">Accounts</h1>
             {error && <p className="text-red-400">{error}</p>}
 
             {/* Accounts forecast to go below zero: hard to miss, one click from the detail */}
@@ -211,7 +229,7 @@ const NetWorth = () => {
                         <p className="text-2xl font-bold text-white font-mono mt-1">{money(Number(latest.assets))}</p>
                     </div>
                     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                        <p className="text-xs font-bold text-gray-400 uppercase">Debts</p>
+                        <p className="text-xs font-bold text-gray-400 uppercase">Liabilities</p>
                         <p className="text-2xl font-bold text-white font-mono mt-1">{money(Math.abs(Number(latest.liabilities)))}</p>
                     </div>
                 </div>
@@ -249,7 +267,7 @@ const NetWorth = () => {
                         <div className="max-h-96 overflow-y-auto">
                             <table className="w-full text-sm text-right font-mono">
                                 <thead className="text-xs uppercase text-gray-500 sticky top-0 bg-gray-900">
-                                    <tr><th className="text-left py-2">{daily ? 'Day' : 'Month'}</th><th>Assets</th><th>Debts</th><th>Net worth</th></tr>
+                                    <tr><th className="text-left py-2">{daily ? 'Day' : 'Month'}</th><th>Assets</th><th>Liabilities</th><th>Net worth</th></tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-800 text-gray-300">
                                     {[...chartData].reverse().map(row => (
@@ -281,156 +299,63 @@ const NetWorth = () => {
                 </div>
             )}
 
-            {/* --- Breakdown at the end of the range, with the change over it --- */}
-            {latest && (
-                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                    <h2 className="text-sm font-bold text-gray-300 mb-3">
-                        By account, {endsToday ? 'today' : dayLabel(latest.date)}
-                    </h2>
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className="text-xs uppercase text-gray-500">
-                                <th></th><th className="text-right font-bold pb-1">Balance</th>
-                                {/* The change since the start of the range, or for checking its
-                                    outlook, labelled on each group's own row: a
-                                    checking balance swings with every payday and bill, so its
-                                    change over a period says little */}
-                                <th className="pb-1 pl-4"><span className="sr-only">Change, or outlook for checking</span></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {GROUP_TITLES.filter(([group]) => shown.some(a => a.group === group && latest.accounts[String(a.id)] !== undefined))
-                                .map(([group, title], index, groups) => {
-                                const rows = shown.filter(a => a.group === group && latest.accounts[String(a.id)] !== undefined);
-                                // The groups after checking show a change: label it once, above the first of them
-                                const firstChange = group !== 'checking' && groups.findIndex(([g]) => g !== 'checking') === index;
-                                const at = (point: Point | undefined, a: AccountInfo) => Number(point?.accounts[String(a.id)] ?? 0);
-                                const total = rows.reduce((sum, a) => sum + at(latest, a), 0);
-                                const totalChange = rows.reduce((sum, a) => sum + at(latest, a) - at(first, a), 0);
-                                const changeCell = (value: number) => (
-                                    <span className={Math.abs(value) < 0.005 ? 'text-gray-600' : value > 0 ? 'text-green-400' : 'text-red-400'}>
-                                        {Math.abs(value) < 0.005 ? '—' : `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`}
-                                    </span>
-                                );
-                                return (
-                                    <Fragment key={group}>
-                                        {firstChange && (
-                                            <tr>
-                                                <td></td><td></td>
-                                                <td className="pt-4 pl-4 text-right text-xs font-bold uppercase text-gray-500 whitespace-nowrap">
-                                                    Change since {first ? dayLabel(first.date) : ''}
-                                                </td>
-                                            </tr>
-                                        )}
-                                        <tr>
-                                            <td className="pt-4 pb-1 text-xs font-bold uppercase text-gray-500">{title}</td>
-                                            <td className="pt-4 pb-1 text-right text-xs font-bold text-gray-400 font-mono">{money(total)}</td>
-                                            {group === 'checking'
-                                                ? <td className="pt-4 pb-1 pl-4 text-right text-xs font-bold uppercase text-gray-500">Outlook</td>
-                                                : <td className="pt-4 pb-1 pl-4 text-right text-xs font-bold font-mono">{changeCell(totalChange)}</td>}
-                                        </tr>
-                                        {rows.map(a => {
-                                            const value = at(latest, a);
-                                            // Accounts with transactions open their transaction list
-                                            const opens = a.kind === 'bank' || a.kind === 'loan';
-                                            const outlook = outlooks[String(a.id)];
-                                            return (
-                                                <tr key={a.id}
-                                                    onClick={opens ? () => setViewing({ id: a.id, name: a.name }) : undefined}
-                                                    onKeyDown={opens ? (e) => { if (e.key === 'Enter') setViewing({ id: a.id, name: a.name }); } : undefined}
-                                                    tabIndex={opens ? 0 : undefined}
-                                                    title={opens ? 'Show its transactions' : undefined}
-                                                    className={`border-t border-gray-800/60 ${opens ? 'cursor-pointer hover:bg-gray-800/40 outline-none focus:bg-gray-800/60' : ''}`}>
-                                                    <td className="py-1.5 text-gray-300">
-                                                        {a.name}
-                                                        <div className="text-[11px] text-amber-300/80">
-                                                            {a.as_of_label}{a.as_of && <> · {dayLabel(a.as_of)}</>}
-                                                        </div>
-                                                    </td>
-                                                    <td className={`py-1.5 text-right font-mono ${value < 0 ? 'text-red-300' : 'text-white'}`}>{money(value)}</td>
-                                                    {group === 'checking' ? (
-                                                    <td className="py-1.5 pl-4 text-right text-xs whitespace-nowrap">
-                                                        {!outlook ? <span className="text-gray-600" title='No forecast: switch on "Dashboard Forecast" for this account in Settings → Accounts'>—</span> : outlook.will_decrement ? (
-                                                            <span className="inline-flex items-center gap-1 text-red-400 font-bold" title={`Lowest ahead: ${money(Number(outlook.projected_balance))}`}>
-                                                                <ArrowTrendingDownIcon className="w-4 h-4" /> Deficit from {outlook.deficit_date ? dayLabel(outlook.deficit_date) : 'today'}
-                                                            </span>
-                                                        ) : (
-                                                            <span className="inline-flex items-center gap-1 text-green-400 font-bold">
-                                                                <CheckCircleIcon className="w-4 h-4" /> Healthy <span className="font-normal text-gray-500">· low {money(Number(outlook.projected_balance))}</span>
-                                                            </span>
-                                                        )}
-                                                    </td>
-                                                    ) : (
-                                                    <td className="py-1.5 pl-4 text-right font-mono">{changeCell(value - at(first, a))}</td>
-                                                    )}
-                                                </tr>
-                                            );
-                                        })}
-                                    </Fragment>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+            {/* --- Assets and liabilities at the end of the range, with the change over it --- */}
+            {latest && (() => {
+                const at = (point: Point | undefined, a: AccountInfo) => Number(point?.accounts[String(a.id)] ?? 0);
+                const holdingOf = (a: AccountInfo) => holdings.find(h => h.id === a.id);
+                const listed = shown.filter(a => latest.accounts[String(a.id)] !== undefined);
+                const changeCell = (value: number) => (
+                    <span className={Math.abs(value) < 0.005 ? 'text-gray-600' : value > 0 ? 'text-green-400' : 'text-red-400'}>
+                        {Math.abs(value) < 0.005 ? '—' : `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`}
+                    </span>
+                );
+                // Liabilities are shown as what's owed (positive); the change is always its effect on net worth
+                const shownAs = (side: Side, value: number) => side === 'liabilities' ? -value : value;
+                const sides: [Side, string][] = [['assets', 'Assets'], ['liabilities', 'Liabilities']];
+                const totals = { assets: 0, liabilities: 0, assetsChange: 0, liabilitiesChange: 0 };
 
-            {/* --- Assets and loans --- */}
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap justify-between items-center gap-3">
-                    <h2 className="text-sm font-bold text-gray-300">Assets and loans</h2>
-                    <Link to="/settings" title="Add or edit them in Settings → Accounts" className="text-xs text-blue-400 hover:text-blue-300 underline">Add/Edit</Link>
-                </div>
-                {holdings.length === 0 && <p className="text-sm text-gray-500">None yet. Add your home, vehicles, investments and loans in Settings → Accounts to see your full net worth.</p>}
-                <div className="divide-y divide-gray-800">
-                    {holdings.map(h => {
-                        const loan = isLoan(h.kind);
-                        const latestEntry = h.values[h.values.length - 1];
-                        const current = latest?.accounts[String(h.id)];
-                        const open = expanded === h.id;
-                        // A home or vehicle and the loan secured on it, either way round
-                        const securedBy = loan ? null : holdings.find(l => isLoan(l.kind) && l.loan?.asset_account === h.id);
-                        const linked = loan ? h.loan?.asset_account : securedBy?.id;
-                        const owedOnIt = securedBy ? latest?.accounts[String(securedBy.id)] : undefined;
-                        return (
-                            <div key={h.id} className="py-3">
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <button onClick={() => setExpanded(open ? null : h.id)} className="text-gray-500 hover:text-white" aria-label={open ? 'Hide history' : 'Show history'}>
-                                        {open ? <ChevronDownIcon className="w-4 h-4" /> : <ChevronRightIcon className="w-4 h-4" />}
+                const holdingDetails = (h: Holding, a: AccountInfo) => {
+                    const loan = isLoan(h.kind);
+                    const latestEntry = h.values[h.values.length - 1];
+                    const current = latest.accounts[String(h.id)];
+                    const open = expanded === h.id;
+                    const securedBy = loan ? null : holdings.find(l => isLoan(l.kind) && l.loan?.asset_account === h.id);
+                    const linked = loan ? h.loan?.asset_account : securedBy?.id;
+                    const owedOnIt = securedBy ? latest.accounts[String(securedBy.id)] : undefined;
+                    const actions = (loan ? ([
+                        ['Record payment', () => setPaying(h)],
+                        ['Statement balance', () => startEntry(h, 'statement')],
+                        ...(h.loan_status?.escrow_account ? [
+                            ['Escrow bill paid', () => startEntry(h, 'escrow-payment')],
+                            ['Escrow balance', () => startEntry(h, 'escrow-statement')],
+                        ] : []),
+                    ] as [string, () => void][]) : ([['Update value', () => startEntry(h, 'value')]] as [string, () => void][]))
+                        .concat(linked ? [['Equity', () => setEquityFor(h.id)]] : []);
+                    return (
+                        <tr key={`${a.id}-details`}>
+                            <td colSpan={3} className="pb-2 pl-6">
+                                <p className="text-xs text-gray-500">
+                                    {loan && h.loan ? <>
+                                        {h.loan.lender && <>{h.loan.lender} · </>}
+                                        {Number(h.loan.interest_rate)}% · {money(Number(h.loan.payment_amount || h.loan.scheduled_payment), true)} per payment
+                                        {h.loan_status?.payoff_date && <> · paid off {monthLabel(h.loan_status.payoff_date)} at this rate ({h.loan_status.payments_left} payments)</>}
+                                        {h.loan_status?.escrow_balance != null && <> · escrow {money(Number(h.loan_status.escrow_balance), true)}</>}
+                                    </> : <>
+                                        {latestEntry ? <>Value recorded {latestEntry.date}{latestEntry.source && <> ({latestEntry.source})</>}</> : 'No value recorded yet: using the purchase price'}
+                                        {securedBy && current !== undefined && owedOnIt !== undefined && <> · equity <span className="text-gray-300 font-mono">{money(Number(current) + Number(owedOnIt))}</span> after {securedBy.name}</>}
+                                    </>}
+                                </p>
+                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                    {actions.map(([label, action]) => (
+                                        <button key={label} onClick={action} className="text-xs font-bold px-2 py-1 rounded border border-gray-700 text-gray-300 hover:text-white">{label}</button>
+                                    ))}
+                                    <button onClick={() => setExpanded(open ? null : h.id)} className="text-xs px-2 py-1 text-gray-500 hover:text-white inline-flex items-center gap-1">
+                                        {open ? <ChevronDownIcon className="w-3.5 h-3.5" /> : <ChevronRightIcon className="w-3.5 h-3.5" />}
+                                        {loan ? 'Statement balances' : 'Value history'}
                                     </button>
-                                    <div className="flex-1 min-w-[12rem]">
-                                        <p className="text-white font-bold">{h.name} <span className="text-xs font-normal text-gray-500">{KIND_LABELS[h.kind]}</span></p>
-                                        <p className="text-xs text-gray-500">
-                                            {loan && h.loan ? <>
-                                                {h.loan.lender && <>{h.loan.lender} · </>}
-                                                {Number(h.loan.interest_rate)}% · {money(Number(h.loan.payment_amount || h.loan.scheduled_payment), true)} per payment
-                                                {h.loan_status?.payoff_date && <> · paid off {monthLabel(h.loan_status.payoff_date)} at this rate ({h.loan_status.payments_left} payments)</>}
-                                                {h.loan_status?.escrow_balance != null && <> · escrow {money(Number(h.loan_status.escrow_balance), true)}</>}
-                                            </> : <>
-                                                {latestEntry ? <>Value recorded {latestEntry.date}{latestEntry.source && <> ({latestEntry.source})</>}</> : 'No value recorded yet: using the purchase price'}
-                                                {securedBy && current !== undefined && owedOnIt !== undefined && <> · equity <span className="text-gray-300 font-mono">{money(Number(current) + Number(owedOnIt))}</span> after {securedBy.name}</>}
-                                            </>}
-                                        </p>
-                                    </div>
-                                    <p className={`font-mono font-bold ${current !== undefined && Number(current) < 0 ? 'text-red-300' : 'text-white'}`}>
-                                        {current !== undefined ? money(Number(current)) : '—'}
-                                    </p>
-                                    <div className="flex flex-wrap gap-1">
-                                        {(loan ? ([
-                                            ['Record payment', () => setPaying(h)],
-                                            ['Statement balance', () => startEntry(h, 'statement')],
-                                            ...(h.loan_status?.escrow_account ? [
-                                                ['Escrow bill paid', () => startEntry(h, 'escrow-payment')],
-                                                ['Escrow balance', () => startEntry(h, 'escrow-statement')],
-                                            ] : []),
-                                        ] as [string, () => void][]) : ([['Update value', () => startEntry(h, 'value')]] as [string, () => void][]))
-                                            .concat(linked ? [['Equity', () => setEquityFor(h.id)]] : []).map(([label, action]) => (
-                                            <button key={label} onClick={action} className="text-xs font-bold px-2 py-1 rounded border border-gray-700 text-gray-300 hover:text-white">{label}</button>
-                                        ))}
-                                    </div>
                                 </div>
-
                                 {newValue?.id === h.id && (
-                                    <div className="mt-3 ml-7 flex flex-wrap gap-2 items-center">
+                                    <div className="mt-2 flex flex-wrap gap-2 items-center">
                                         <input type="date" aria-label="As of" value={newValue.date} onChange={e => setNewValue({ ...newValue, date: e.target.value })} className="bg-gray-800 border border-gray-700 rounded-lg text-white p-1.5 text-sm" />
                                         <span className="text-xs text-gray-400">{ENTRY_LABELS[newValue.mode]}</span>
                                         <input inputMode="decimal" aria-label={ENTRY_LABELS[newValue.mode]} placeholder="Amount" value={newValue.amount}
@@ -449,9 +374,8 @@ const NetWorth = () => {
                                         <button onClick={() => setNewValue(null)} className="px-2 py-1.5 text-gray-400 hover:text-white text-sm">Cancel</button>
                                     </div>
                                 )}
-
                                 {open && (
-                                    <div className="mt-3 ml-7 text-sm">
+                                    <div className="mt-2 text-sm">
                                         {h.values.length === 0 ? <p className="text-gray-500 text-xs">{loan ? 'No statement balances recorded.' : 'No values recorded.'}</p> : (
                                             <table className="text-xs">
                                                 <tbody>
@@ -468,11 +392,117 @@ const NetWorth = () => {
                                         )}
                                     </div>
                                 )}
-                            </div>
-                        );
-                    })}
+                            </td>
+                        </tr>
+                    );
+                };
+
+                return (
+                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 overflow-x-auto">
+                    <div className="flex flex-wrap justify-between items-center gap-3 mb-1">
+                        <h2 className="text-sm font-bold text-gray-300">Assets and liabilities, {endsToday ? 'today' : dayLabel(latest.date)}</h2>
+                        <Link to="/settings" title="Add or edit accounts, homes, vehicles and loans in Settings → Accounts" className="text-xs text-blue-400 hover:text-blue-300 underline">Add/Edit</Link>
+                    </div>
+                    <table className="w-full min-w-[480px] text-sm">
+                        <thead>
+                            <tr className="text-xs uppercase text-gray-500">
+                                <th></th>
+                                <th className="text-right font-bold pb-1">Balance</th>
+                                {/* For checking, the outlook instead: its balance swings with every payday and bill */}
+                                <th className="text-right font-bold pb-1 pl-4 whitespace-nowrap">Change since {first ? dayLabel(first.date) : ''}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {sides.map(([side, sideTitle]) => {
+                                const sections = SECTIONS.filter(([s]) => s === side).map(([, key, title]) => ({
+                                    key, title, rows: listed.filter(a => sectionOf(a, holdingOf(a), at(latest, a)) === key),
+                                })).filter(section => section.rows.length);
+                                const sideTotal = sections.reduce((sum, sec) => sum + sec.rows.reduce((t, a) => t + shownAs(side, at(latest, a)), 0), 0);
+                                const sideChange = sections.reduce((sum, sec) => sum + sec.rows.reduce((t, a) => t + at(latest, a) - at(first, a), 0), 0);
+                                totals[side] = sideTotal;
+                                totals[side === 'assets' ? 'assetsChange' : 'liabilitiesChange'] = sideChange;
+                                return (
+                                    <Fragment key={side}>
+                                        <tr><td colSpan={3} className="pt-5 pb-1 text-sm font-bold uppercase tracking-wide text-white">{sideTitle}</td></tr>
+                                        {!sections.length && <tr><td colSpan={3} className="py-1.5 pl-3 text-sm text-gray-500">None{side === 'liabilities' ? '' : ' yet'}</td></tr>}
+                                        {sections.map(section => {
+                                            const total = section.rows.reduce((sum, a) => sum + shownAs(side, at(latest, a)), 0);
+                                            const totalChange = section.rows.reduce((sum, a) => sum + at(latest, a) - at(first, a), 0);
+                                            return (
+                                                <Fragment key={section.key}>
+                                                    <tr>
+                                                        <td className="pt-3 pb-1 pl-3 text-xs font-bold uppercase text-gray-500">{section.title}</td>
+                                                        <td className="pt-3 pb-1 text-right text-xs font-bold text-gray-400 font-mono">{money(total)}</td>
+                                                        {section.key === 'checking'
+                                                            ? <td className="pt-3 pb-1 pl-4 text-right text-xs font-bold uppercase text-gray-500">Outlook</td>
+                                                            : <td className="pt-3 pb-1 pl-4 text-right text-xs font-bold font-mono">{changeCell(totalChange)}</td>}
+                                                    </tr>
+                                                    {section.rows.map(a => {
+                                                        const value = at(latest, a);
+                                                        const holding = holdingOf(a);
+                                                        // Accounts with transactions open their transaction list
+                                                        const opens = a.kind === 'bank' || a.kind === 'loan';
+                                                        const outlook = outlooks[String(a.id)];
+                                                        return (
+                                                            <Fragment key={a.id}>
+                                                                <tr
+                                                                    onClick={opens ? () => setViewing({ id: a.id, name: a.name }) : undefined}
+                                                                    onKeyDown={opens ? (e) => { if (e.key === 'Enter') setViewing({ id: a.id, name: a.name }); } : undefined}
+                                                                    tabIndex={opens ? 0 : undefined}
+                                                                    title={opens ? 'Show its transactions' : undefined}
+                                                                    className={`border-t border-gray-800/60 ${opens ? 'cursor-pointer hover:bg-gray-800/40 outline-none focus:bg-gray-800/60' : ''}`}>
+                                                                    <td className="py-1.5 pl-6 text-gray-300">
+                                                                        {a.name}
+                                                                        {holding && <span className="ml-2 text-xs text-gray-500">{KIND_LABELS[holding.kind]}</span>}
+                                                                        <div className="text-[11px] text-amber-300/80">
+                                                                            {a.as_of_label}{a.as_of && <> · {dayLabel(a.as_of)}</>}
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className={`py-1.5 text-right font-mono ${shownAs(side, value) < 0 ? 'text-red-300' : 'text-white'}`}>{money(shownAs(side, value))}</td>
+                                                                    {section.key === 'checking' ? (
+                                                                    <td className="py-1.5 pl-4 text-right text-xs whitespace-nowrap">
+                                                                        {!outlook ? <span className="text-gray-600" title='No forecast: switch on "Dashboard Forecast" for this account in Settings → Accounts'>—</span> : outlook.will_decrement ? (
+                                                                            <span className="inline-flex items-center gap-1 text-red-400 font-bold" title={`Lowest ahead: ${money(Number(outlook.projected_balance))}`}>
+                                                                                <ArrowTrendingDownIcon className="w-4 h-4" /> Deficit from {outlook.deficit_date ? dayLabel(outlook.deficit_date) : 'today'}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="inline-flex items-center gap-1 text-green-400 font-bold">
+                                                                                <CheckCircleIcon className="w-4 h-4" /> Healthy <span className="font-normal text-gray-500">· low {money(Number(outlook.projected_balance))}</span>
+                                                                            </span>
+                                                                        )}
+                                                                    </td>
+                                                                    ) : (
+                                                                    <td className="py-1.5 pl-4 text-right font-mono">{changeCell(value - at(first, a))}</td>
+                                                                    )}
+                                                                </tr>
+                                                                {holding && holdingDetails(holding, a)}
+                                                            </Fragment>
+                                                        );
+                                                    })}
+                                                </Fragment>
+                                            );
+                                        })}
+                                        <tr className="border-t border-gray-600">
+                                            <td className="py-2 font-bold text-white">Total {sideTitle.toLowerCase()}</td>
+                                            <td className="py-2 text-right font-mono font-bold text-white">{money(sideTotal)}</td>
+                                            <td className="py-2 pl-4 text-right font-mono font-bold">{changeCell(sideChange)}</td>
+                                        </tr>
+                                    </Fragment>
+                                );
+                            })}
+                            <tr className="border-t-2 border-gray-500">
+                                <td className="pt-3 pb-1 font-bold text-white text-base">Net worth</td>
+                                <td className="pt-3 pb-1 text-right font-mono font-bold text-white text-base">{money(totals.assets - totals.liabilities)}</td>
+                                <td className="pt-3 pb-1 pl-4 text-right font-mono font-bold">{changeCell(totals.assetsChange + totals.liabilitiesChange)}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    {!holdings.length && (
+                        <p className="text-xs text-gray-500 mt-4">Add your home, vehicles, investments and loans in Settings → Accounts to see your full net worth.</p>
+                    )}
                 </div>
-            </div>
+                );
+            })()}
 
             {viewing && <AccountLedger account={viewing} onClose={() => setViewing(null)} />}
             {equityFor !== null && <EquityChart holdingId={equityFor} onClose={() => setEquityFor(null)} />}
