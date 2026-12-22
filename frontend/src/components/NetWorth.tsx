@@ -292,10 +292,6 @@ const NetWorth = () => {
                             </ResponsiveContainer>
                         </div>
                     )}
-                    <p className="text-xs text-gray-500 mt-3">
-                        Bank account history is worked back from each account's latest bank balance, so a gap in imported transactions
-                        shifts the months before it. Homes and vehicles use the last value you recorded.
-                    </p>
                 </div>
             )}
 
