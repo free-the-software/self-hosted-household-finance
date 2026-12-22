@@ -131,7 +131,7 @@ const TransactionList = () => {
 
     // --- OBSERVER ---
     const observer = useRef<IntersectionObserver | null>(null);
-    const lastRowRef = useCallback((node: HTMLTableRowElement) => {
+    const lastRowRef = useCallback((node: HTMLElement | null) => {
         if (loading || isFetchingMore) return;
         if (observer.current) observer.current.disconnect();
         observer.current = new IntersectionObserver(entries => {
@@ -448,16 +448,33 @@ const TransactionList = () => {
         );
     };
 
+    // A new transaction, from the Add button or the phone's floating +
+    const startNew = () => {
+        setEditingTx(null);
+        setFormData({ date: new Date().toISOString().split('T')[0], amount: 0, description: '', account: accounts.length > 0 ? accounts[0].account_id : undefined, status: 'P' });
+        setIsSplitMode(false); setSplitRows([]); setIsModalOpen(true);
+    };
+    // On a phone, the filters other than search fold away
+    const [showFilters, setShowFilters] = useState(false);
+    const activeFilters = [filterAccountId, filterSubcatId, filterStatus].filter(Boolean).length;
+    // The phone list: transactions grouped by date, each day with its total
+    const byDay = transactions.reduce<{ day: string; items: Transaction[]; total: number }[]>((days, tx) => {
+        const day = tx.date ? tx.date.split('T')[0] : '';
+        const last = days[days.length - 1];
+        if (last && last.day === day) { last.items.push(tx); last.total += Number(tx.amount) || 0; }
+        else days.push({ day, items: [tx], total: Number(tx.amount) || 0 });
+        return days;
+    }, []);
+    const dayLabel = (day: string) => day ? new Date(day + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
+    const categoryText = (tx: Transaction) => tx.linked_transaction ? `Transfer · ${tx.linked_transaction_account ?? ''}`
+        : (tx.splits?.length ?? 0) > 0 ? `Split (${tx.splits.length})` : isUncategorized(tx) ? 'Uncategorized' : tx.subcategory_name;
+
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-end">
-                <div><h1 className="text-3xl font-bold text-white tracking-tight">Transaction Register</h1><p className="text-gray-400 mt-1 text-sm">Overview of your financial activity</p></div>
+            <div className="flex justify-between items-end gap-3">
+                <div><h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">Transaction Register</h1><p className="text-gray-400 mt-1 text-sm hidden sm:block">Overview of your financial activity</p></div>
                 <div className="flex gap-3">
-                    <button onClick={() => { 
-                        setEditingTx(null);
-                        setFormData({ date: new Date().toISOString().split('T')[0], amount: 0, description: '', account: accounts.length > 0 ? accounts[0].account_id : undefined, status: 'P' });
-                        setIsSplitMode(false); setSplitRows([]); setIsModalOpen(true);
-                    }} data-tour="add-transaction" className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition-colors shadow-lg">+ Add Transaction</button>
+                    <button onClick={startNew} data-tour="add-transaction" className="hidden md:block bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition-colors shadow-lg">+ Add Transaction</button>
                 </div>
             </div>
             
@@ -483,8 +500,16 @@ const TransactionList = () => {
             )}
 
             {/* Filters */}
-            <div data-tour="tx-filters" className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div className="md:col-span-3">
+            <div data-tour="tx-filters" className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4">
+                <div className="md:hidden flex gap-2">
+                    <input aria-label="Search" type="search" placeholder="Search merchant or memo..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
+                        className="flex-1 min-w-0 bg-gray-800 border border-gray-700 text-gray-300 text-base rounded-lg p-2.5" />
+                    <button onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}
+                        className={`px-3 rounded-lg border text-sm font-bold ${activeFilters ? 'border-blue-500 text-blue-300' : 'border-gray-700 text-gray-300'}`}>
+                        Filters{activeFilters ? ` (${activeFilters})` : ''}
+                    </button>
+                </div>
+                <div className={`md:col-span-3 ${showFilters ? '' : 'hidden'} md:block`}>
                     <label htmlFor="accountFilter" className="block text-xs font-medium text-gray-400 mb-1 ml-1">Account Filter</label>
                     <select id="accountFilter" value={filterAccountId || ''} onChange={(e) => setFilterAccountId(e.target.value ? Number(e.target.value) : null)} className="w-full bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5 focus:ring-blue-500">
                         <option value="">All Accounts</option>
@@ -493,11 +518,11 @@ const TransactionList = () => {
                             : <option key={acc.account_id} value={acc.account_id}>{acc.name}</option>)}
                     </select>
                 </div>
-                <div className="md:col-span-4">
+                <div className="hidden md:block md:col-span-4">
                     <label htmlFor="searchProduct" className="block text-xs font-medium text-gray-400 mb-1 ml-1">Search Product</label>
                     <input id="searchProduct" type="text" placeholder="Search Merchant or memo..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5 focus:ring-blue-500" />
                 </div>
-                <div className="md:col-span-3">
+                <div className={`md:col-span-3 ${showFilters ? '' : 'hidden'} md:block`}>
                     <label htmlFor="subcatFilter" className="block text-xs font-medium text-gray-400 mb-1 ml-1">Subcategory Filter</label>
                     <select id="subcatFilter" value={filterSubcatId ?? ''} onChange={(e) => setFilterSubcatId(e.target.value === 'none' ? 'none' : e.target.value ? Number(e.target.value) : null)} className="w-full bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5 focus:ring-blue-500">
                         <option value="">All Subcategories</option>
@@ -505,7 +530,7 @@ const TransactionList = () => {
                         {categories.map(cat => (<optgroup key={cat.id} label={cat.name} className="text-gray-400 font-bold bg-gray-900">{cat.subcategories.map(sub => (<option key={sub.id} value={sub.id} className="text-white bg-gray-800 font-normal">{sub.name}</option>))}</optgroup>))}
                     </select>
                 </div>
-                <div className="md:col-span-2">
+                <div className={`md:col-span-2 ${showFilters ? '' : 'hidden'} md:block`}>
                     <label htmlFor="statusFilter" className="block text-xs font-medium text-gray-400 mb-1 ml-1">Status</label>
                     <select id="statusFilter" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="w-full bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5 focus:ring-blue-500">
                         <option value="">All</option>
@@ -545,8 +570,56 @@ const TransactionList = () => {
                 </div>
             )}
 
+            {/* Phone: a list grouped by date, each day with its total */}
+            <div className="md:hidden -mx-3">
+                {loading && page === 1 ? <p className="text-center py-8 text-gray-500">Loading...</p> : byDay.map((group, index) => (
+                    <section key={group.day}>
+                        {/* The red Today line, where the dates drop from future to today-or-earlier */}
+                        {index > 0 && byDay[index - 1].day > today && group.day <= today && (
+                            <div className="relative h-0 border-t-2 border-red-500 my-1" aria-label="Today">
+                                <span className="absolute left-3 -top-2.5 bg-red-500 text-white text-[10px] font-bold uppercase tracking-wider px-2 rounded">Today</span>
+                            </div>
+                        )}
+                        <div className="sticky top-0 z-[1] flex justify-between px-3 py-1.5 bg-gray-900/95 text-xs font-bold text-gray-400 border-y border-gray-800">
+                            <span>{dayLabel(group.day)}</span>
+                            <span className="font-mono">{formatCurrency(group.total)}</span>
+                        </div>
+                        <ul className="divide-y divide-gray-800/70">
+                            {group.items.map(tx => (
+                                <li key={tx.id}>
+                                    <button onClick={() => handleRowClick(tx)}
+                                        className={`w-full flex items-center gap-3 px-3 py-3 text-left active:bg-gray-800 ${isUncategorized(tx) ? 'bg-yellow-400/10 shadow-[inset_3px_0_0_0_rgb(250_204_21)]' : ''}`}>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-white truncate">
+                                                {tx.description || 'No Description'}
+                                                {(tx.receipt_image || tx.receipt_expired) && <PaperClipIcon className={`inline w-3.5 h-3.5 ml-1 ${tx.receipt_image ? 'text-indigo-400' : 'text-gray-600'}`} />}
+                                            </p>
+                                            <p className="text-xs text-gray-500 truncate">
+                                                <span className={isUncategorized(tx) ? 'text-amber-300 font-bold' : (tx.splits?.length ?? 0) > 0 ? 'text-purple-400' : ''}>{categoryText(tx)}</span>
+                                                {' · '}{tx.account_name || '—'}
+                                                {tx.status === 'P' && <span className="text-yellow-500"> · Pending</span>}
+                                            </p>
+                                        </div>
+                                        <span className={`font-mono font-bold shrink-0 ${tx.amount < 0 ? 'text-gray-200' : 'text-green-400'}`}>{formatCurrency(tx.amount || 0)}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                ))}
+                {!loading && !transactions.length && <p className="text-center py-8 text-gray-500">No transactions found.</p>}
+                {isFetchingMore && <p className="text-center py-4 text-gray-500">Loading more transactions...</p>}
+                {hasMore && <div ref={node => { if (node && node.offsetParent !== null) lastRowRef(node); }} className="h-5" />}
+            </div>
+
+            {/* Phone: a new transaction is always a thumb away */}
+            <button onClick={startNew} aria-label="Add transaction"
+                className="md:hidden fixed right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 w-14 h-14 rounded-full bg-blue-600 active:bg-blue-500 text-white text-3xl leading-none shadow-xl shadow-black/50">
+                +
+            </button>
+
             {/* Table */}
-            <div className="relative overflow-x-auto shadow-md sm:rounded-lg border border-gray-800">
+            <div className="hidden md:block relative overflow-x-auto shadow-md sm:rounded-lg border border-gray-800">
                 <table className="w-full text-sm text-left text-gray-400">
                     <thead className="text-xs text-gray-400 uppercase bg-gray-900/50 border-b border-gray-800">
                         <tr><th className="px-6 py-4 font-medium w-px whitespace-nowrap">Date</th><th className="px-6 py-4 font-medium w-px whitespace-nowrap">Account</th><th className="px-6 py-4 font-medium">Merchant</th><th className="px-6 py-4 font-medium text-right w-px whitespace-nowrap">Amount</th><th className="px-6 py-4 font-medium w-px whitespace-nowrap">Status</th><th className="px-6 py-4 font-medium w-px whitespace-nowrap">Type</th><th className="px-6 py-4 font-medium w-px whitespace-nowrap">Subcategory</th><th className="px-6 py-4 font-medium">Personal Memo</th><th className="px-6 py-4 font-medium text-center w-px whitespace-nowrap">Doc</th></tr>
@@ -594,7 +667,8 @@ const TransactionList = () => {
                         )}
                         
                         {hasMore && (
-                            <tr ref={lastRowRef}>
+                            // The phone list has its own; only the visible one loads more
+                            <tr ref={node => { if (node && node.offsetParent !== null) lastRowRef(node); }}>
                                 <td colSpan={9} style={{ height: '20px' }}></td>
                             </tr>
                         )}
@@ -604,8 +678,9 @@ const TransactionList = () => {
 
             {/* MODAL POPUP - Standard Edit/Create Transaction */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
+                // On a phone: a sheet up from the bottom edge, clear of the home bar
+                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end md:items-center justify-center z-50 md:p-4">
+                    <div className="bg-gray-900 border border-gray-800 rounded-t-2xl md:rounded-xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[92dvh] md:max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] md:pb-0">
                         <div className="p-6 border-b border-gray-800 flex justify-between items-center sticky top-0 bg-gray-900 z-10">
                             <h2 className="text-xl font-bold text-white">{isDeleteConfirm ? 'Confirm Deletion' : (editingTx ? 'Edit Transaction' : 'New Transaction')}</h2>
                             <button onClick={closeModal} className="text-gray-500 hover:text-white">&times;</button>

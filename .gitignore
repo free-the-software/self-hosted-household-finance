@@ -45,6 +45,8 @@ venv/
 *.jpg
 *.jpeg
 *.png
+# ...except the app's own icons (home screen, browser tab)
+!frontend/public/*.png
 *.heic
 *.tiff
 *.webp

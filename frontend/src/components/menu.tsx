@@ -21,6 +21,12 @@ export const MENU: MenuItem[] = [
     { name: 'Import Inbox', href: '/import', icon: ArrowDownTrayIcon },
     { name: 'Receipt Inbox', href: '/receipts', icon: ArrowDownTrayIcon },
 ];
+// The phone's bottom tab bar: the pages used most on the go, with short names
+// (More, beside them, opens the full menu)
+export const PHONE_TABS = ['/dashboard', '/transactions', '/budget', '/accounts'].map(href => {
+    const item = MENU.find(m => m.href === href)!;
+    return { ...item, short: { '/budget': 'Budget' }[href] ?? item.name };
+});
 export const SETTINGS_ITEM: MenuItem = { name: 'Settings', href: '/settings', icon: Cog6ToothIcon };
 // Where the app opens for someone who hasn't reordered the menu
 export const DEFAULT_START = '/dashboard';

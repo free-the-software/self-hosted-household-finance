@@ -152,6 +152,17 @@ const BudgetView = () => {
     navigate('/transactions');
   };
 
+  const cell = 'px-2 sm:px-6';
+  const num = 'text-right font-mono whitespace-nowrap';
+  // Cents on wider screens; whole dollars on a phone, so all four columns fit
+  const amount = (value: number, signed = false) => {
+    const sign = signed && value > 0 ? '+' : '';
+    return (<>
+      <span className="sm:hidden">{sign}{Math.round(value).toLocaleString()}</span>
+      <span className="hidden sm:inline">{sign}{value.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+    </>);
+  };
+
   const getVarianceColor = (variance: number) => {
     if (Math.abs(variance) < 0.01) return 'text-gray-500'; 
     return variance >= 0 ? 'text-green-400' : 'text-red-400';   
@@ -192,10 +203,10 @@ const BudgetView = () => {
   });
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto h-full relative">
+    <div className="p-3 sm:p-6 space-y-6 max-w-7xl mx-auto h-full relative">
       {/* --- Header & Controls --- */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <h1 className="text-3xl font-bold text-white tracking-tight">Budget to Actual <span className="text-gray-500 font-normal text-xl">{periodLabel}</span></h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Budget to Actual <span className="text-gray-500 font-normal text-xl">{periodLabel}</span></h1>
         
         <div className="flex flex-wrap items-center gap-6 bg-gray-900/50 p-2 px-4 rounded-xl border border-gray-800">
           <select 
@@ -232,7 +243,7 @@ const BudgetView = () => {
           <button
             key={m}
             onClick={() => setMonth(m)}
-            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
+            className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
                 month === m 
                 ? "bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-900/20" 
                 : "bg-gray-900 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-white"
@@ -243,7 +254,7 @@ const BudgetView = () => {
         ))}
         <button
           onClick={() => setMonth('year')}
-          className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
+          className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
               wholeYear
               ? "bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-900/20"
               : "bg-gray-900 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-white"
@@ -263,13 +274,15 @@ const BudgetView = () => {
       {/* --- Budget Table --- */}
       <div data-tour="budget-table" className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden shadow-2xl mb-10">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-gray-400">
-            <thead className="bg-gray-800 text-xs uppercase text-gray-500 font-black tracking-widest">
+          {/* On a phone: tighter cells, smaller type and whole dollars, so the
+              four columns fit the screen without scrolling sideways */}
+          <table className="w-full text-left text-xs sm:text-sm text-gray-400">
+            <thead className="bg-gray-800 text-[10px] sm:text-xs uppercase text-gray-500 font-black tracking-normal sm:tracking-widest">
               <tr>
-                <th className="px-6 py-4 font-black">Category</th>
-                <th className="px-6 py-4 text-right">Budget</th>
-                <th className="px-6 py-4 text-right">Actual</th>
-                <th className="px-6 py-4 text-right">Variance</th>
+                <th className={`${cell} py-3 sm:py-4 font-black`}>Category</th>
+                <th className={`${cell} py-3 sm:py-4 text-right`}>Budget</th>
+                <th className={`${cell} py-3 sm:py-4 text-right`}>Actual</th>
+                <th className={`${cell} py-3 sm:py-4 text-right`}>Variance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-800">
@@ -277,16 +290,10 @@ const BudgetView = () => {
                 <React.Fragment key={group.category_name}>
                   {/* --- ROLLUP HEADER ROW --- */}
                   <tr className="bg-black/20 border-t-2 border-gray-700/50">
-                    <td className="px-6 py-4 text-white font-bold text-base">{group.category_name}</td>
-                    <td className="px-6 py-4 text-right text-white font-mono font-bold">
-                      {group.budget.toLocaleString(undefined, {minimumFractionDigits: 2})}
-                    </td>
-                    <td className="px-6 py-4 text-right text-white font-mono font-bold">
-                      {group.actual.toLocaleString(undefined, {minimumFractionDigits: 2})}
-                    </td>
-                    <td className={`px-6 py-4 text-right font-mono font-bold ${getVarianceColor(group.variance)}`}>
-                      {group.variance > 0 ? '+' : ''}{group.variance.toLocaleString(undefined, {minimumFractionDigits: 2})}
-                    </td>
+                    <td className={`${cell} py-3 sm:py-4 text-white font-bold text-sm sm:text-base break-words`}>{group.category_name}</td>
+                    <td className={`${cell} ${num} py-3 sm:py-4 text-white font-bold`}>{amount(group.budget)}</td>
+                    <td className={`${cell} ${num} py-3 sm:py-4 text-white font-bold`}>{amount(group.actual)}</td>
+                    <td className={`${cell} ${num} py-3 sm:py-4 font-bold ${getVarianceColor(group.variance)}`}>{amount(group.variance, true)}</td>
                   </tr>
                   
                   {/* --- SUBCATEGORY ROWS --- */}
@@ -297,29 +304,27 @@ const BudgetView = () => {
                     
                     return (
                       <tr key={row.id} className="hover:bg-gray-800/40 transition-colors">
-                        <td className="px-6 py-3 pl-12 text-gray-400">{row.name}</td>
-                        <td className="px-6 py-3 text-right">
+                        <td className={`${cell} py-2.5 sm:py-3 pl-4 sm:pl-12 text-gray-400 break-words`}>{row.name}</td>
+                        <td className={`${cell} ${num} py-2.5 sm:py-3`}>
                             <button 
                                 onClick={() => handleEditClick(row)}
                                 title={wholeYear ? 'The budget for these months together; pick a month to change it' : 'Change this budget'}
                                 className={`font-mono font-medium ${wholeYear ? 'text-gray-300 cursor-default' : 'text-blue-400 hover:text-blue-300 decoration-dotted underline underline-offset-4'}`}
                             >
-                                {Number(row.budget).toLocaleString(undefined, {minimumFractionDigits: 2})}
+                                {amount(Number(row.budget))}
                             </button>
                         </td>
-                        <td className="px-6 py-3 text-right font-mono text-gray-300">
+                        <td className={`${cell} ${num} py-2.5 sm:py-3 text-gray-300`}>
                             {/* --- Actual Amount Link --- */}
                             <button 
                                 onClick={() => handleActualClick(row)}
                                 className="text-gray-300 hover:text-white font-mono font-medium decoration-dotted underline underline-offset-4"
                                 title="View Transactions"
                             >
-                                {Number(displayActual).toLocaleString(undefined, {minimumFractionDigits: 2})}
+                                {amount(Number(displayActual))}
                             </button>
                         </td>
-                        <td className={`px-6 py-3 text-right font-mono font-bold ${getVarianceColor(variance)}`}>
-                            {variance > 0 ? '+' : ''}{Number(variance).toLocaleString(undefined, {minimumFractionDigits: 2})}
-                        </td>
+                        <td className={`${cell} ${num} py-2.5 sm:py-3 font-bold ${getVarianceColor(variance)}`}>{amount(Number(variance), true)}</td>
                       </tr>
                     );
                   })}
