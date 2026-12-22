@@ -162,6 +162,13 @@ fi
 [ -z "$TO" ] || fail "--to is for installs from a release. This one is built from the code: use git to choose a version."
 before=$(git rev-parse --short HEAD)
 version() { git describe --tags --always 2>/dev/null | sed 's/^v//'; }
+# The version recorded in the app: the release this code is, or the latest
+# release it's newer than, plus how many changes newer ("1.0.2+3"), so the
+# release check knows where it stands. Test releases (1.2.0-rc1) don't count.
+release_version() {
+    git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null \
+        | sed -E 's/^v//; s/-([0-9]+)-g[0-9a-f]+$/+\1/' || true
+}
 echo "Installed: $(version) ($before). Free disk: ${free_gb} GB."
 
 # --- What's new ---
@@ -173,7 +180,17 @@ upstream="origin/$branch"
 git rev-parse --verify --quiet "$upstream" >/dev/null || fail "The branch you're on ($branch) isn't on GitHub, so there's nothing to update it from. Updates come from main: git switch main, then run this again."
 if [ "$(git rev-list --count "HEAD..$upstream")" = 0 ]; then
     echo "Already up to date."
-    if [ "$REBUILD" = 0 ]; then exit 0; fi
+    if [ "$REBUILD" = 0 ]; then
+        # The code can be newer than the app running from it (a git pull with
+        # no rebuild after): the version the app was built as tells
+        running=$(docker compose exec -T backend printenv APP_VERSION 2>/dev/null | tr -d '\r') || running=""
+        expected=$(release_version)
+        if [ -n "$running" ] && [ -n "$expected" ] && [ "$running" != "$expected" ]; then
+            echo "But the app running was built from $running, and the code here is $expected: it needs rebuilding."
+        else
+            exit 0
+        fi
+    fi
 else
     echo "New since your version:"
     git log --oneline --no-decorate "HEAD..$upstream" | sed 's/^/  /'
@@ -190,11 +207,7 @@ if [ "$(git rev-list --count "HEAD..$upstream")" != 0 ]; then
     git merge --ff-only --quiet "$upstream" || fail "Your copy and the repository have gone separate ways, so nothing was changed. Ask for help before going further."
 fi
 after=$(git rev-parse --short HEAD)
-# The version recorded in the app: the release this code is, or the latest
-# release it's newer than, plus how many changes newer ("1.0.2+3"), so the
-# release check knows where it stands. Test releases (1.2.0-rc1) don't count.
-export APP_VERSION="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null \
-    | sed -E 's/^v//; s/-([0-9]+)-g[0-9a-f]+$/+\1/' || true)"
+export APP_VERSION="$(release_version)"
 
 # --- 4. Rebuild what changed, one image at a time ---
 say "Rebuilding"
