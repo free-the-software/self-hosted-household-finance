@@ -147,10 +147,11 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                             role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={Math.max(spent, 0)}
                             aria-label={`${row.category} ${income ? 'received' : 'spent'}`}>
                             {/* Spending: green with room to spare, yellow from 90% of the budget up to
-                                exactly on it (nothing left), red over. Income: more than budgeted is good news */}
+                                exactly on it (nothing left), red over, and red when spent with no budget at
+                                all. Income: more than budgeted is good news; income not budgeted stays blue */}
                             <div className={`h-full rounded-full ${income
                                 ? (over ? 'bg-green-500' : 'bg-blue-500')
-                                : over ? 'bg-red-500' : budget > 0 && spent >= budget * 0.9 ? 'bg-yellow-400' : budget > 0 ? 'bg-green-500' : 'bg-blue-500'}`}
+                                : over || budget <= 0 ? 'bg-red-500' : spent >= budget * 0.9 ? 'bg-yellow-400' : 'bg-green-500'}`}
                                 style={{ width: `${share * 100}%` }} />
                         </div>
                         <div className="flex justify-between text-xs mt-1 gap-3">
@@ -163,6 +164,10 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                                         ? (over ? `${money(-left)} above budget` : `${money(left)} left`)
                                         : (over ? `${money(-left)} over` : `${money(left)} left`)}
                                 </span>
+                            )}
+                            {/* Spent with no budget at all: all of it is unplanned */}
+                            {budget <= 0 && !income && spent > 0 && (
+                                <span className="font-mono text-red-400 font-bold">{money(spent)} unbudgeted</span>
                             )}
                         </div>
                     </li>
