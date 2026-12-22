@@ -133,7 +133,9 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
             {shown.map(row => {
                 const budget = Number(row.budget), spent = Number(row.spent);
                 const over = budget > 0 && spent > budget;
-                const share = budget > 0 ? Math.min(spent / budget, 1) : spent > 0 ? 1 : 0;
+                // Never below empty: refunds can outweigh spending (spent comes out negative),
+                // and a negative width is ignored by the browser, which then fills the bar
+                const share = Math.max(0, budget > 0 ? Math.min(spent / budget, 1) : spent > 0 ? 1 : 0);
                 const left = budget - spent;
                 return (
                     <li key={row.category}>
@@ -142,7 +144,7 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                             <span className="text-gray-400 shrink-0">{budget > 0 ? `${money(budget)} budget` : 'Not budgeted'}</span>
                         </div>
                         <div className="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"
-                            role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={spent}
+                            role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={Math.max(spent, 0)}
                             aria-label={`${row.category} ${income ? 'received' : 'spent'}`}>
                             {/* Spending: green with room to spare, yellow from 90% of the budget up to
                                 exactly on it (nothing left), red over. Income: more than budgeted is good news */}
@@ -152,7 +154,9 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                                 style={{ width: `${share * 100}%` }} />
                         </div>
                         <div className="flex justify-between text-xs mt-1 gap-3">
-                            <span className="text-gray-300 font-mono">{money(spent)} {income ? 'received' : 'spent'}</span>
+                            <span className="text-gray-300 font-mono">
+                                {!income && spent < 0 ? `${money(-spent)} refunded` : `${money(spent)} ${income ? 'received' : 'spent'}`}
+                            </span>
                             {budget > 0 && (
                                 <span className={`font-mono ${over ? `${income ? 'text-green-400' : 'text-red-400'} font-bold` : 'text-gray-400'}`}>
                                     {income
