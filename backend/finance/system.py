@@ -15,13 +15,20 @@ to its default from .env or the app. They are remembered for a minute
 saved.
 
 Updates: once a day the latest release of UPDATE_CHECK_REPO is fetched from
-GitHub and compared with APP_VERSION. Nothing is ever installed from here:
-the app only says a release is out and shows the command to run on the
-server (scripts/update.sh). The app has no control over Docker, and doesn't
-need any.
+GitHub and compared with APP_VERSION. The app never updates itself, and has
+no control over Docker: an update is scripts/update.sh, run on the server.
+Either an admin runs it there (the app shows the command), or, where the
+server's update helper is installed (scripts/update-helper.sh), an admin
+asks for it here: the app leaves a note in UPDATE_DIR, and the helper, a
+systemd service on the server, runs update.sh as the user who installed it
+and writes back its progress and log. The note carries nothing the helper
+acts on: it can only ask for the usual update to the latest version.
 """
+import json
+import os
 import re
 import shutil
+from datetime import datetime, timedelta, timezone
 
 import requests
 from django.conf import settings
@@ -139,11 +146,103 @@ def update_command():
     return host_command('update.sh')
 
 
+# The files the app and the update helper share, in UPDATE_DIR
+HELPER_FILE = 'helper.json'      # written by update-helper.sh install: the helper is there
+REQUEST_FILE = 'request'         # written here: please update; the helper deletes it on starting
+STATUS_FILE = 'status.json'      # written by the helper: running, done or failed
+LOG_FILE = 'update.log'          # update.sh's output
+LOG_LINES = 80
+# A run said to be still going after this long has died with the server
+STALE_AFTER = timedelta(hours=3)
+# A request the helper hasn't picked up in this long never will be (it isn't running)
+UNANSWERED_AFTER = timedelta(minutes=5)
+
+
+def _update_path(name):
+    return os.path.join(settings.UPDATE_DIR, name)
+
+
+def _read_json(name):
+    try:
+        with open(_update_path(name), encoding='utf-8') as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def helper_installed():
+    return os.path.isfile(_update_path(HELPER_FILE))
+
+
+def _when(text):
+    try:
+        moment = datetime.fromisoformat(str(text).replace('Z', '+00:00'))
+        return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def update_run():
+    """
+    The latest update asked for from the app: {'state': 'requested',
+    'unanswered' (the helper didn't pick it up), 'running', 'done' or
+    'failed', 'started', 'finished', 'log': last lines}, or None if there's
+    been none.
+    """
+    status = _read_json(STATUS_FILE)
+    try:
+        asked = datetime.fromtimestamp(os.path.getmtime(_update_path(REQUEST_FILE)), timezone.utc)
+    except OSError:
+        asked = None
+    if not status and asked is None:
+        return None
+    state = status.get('state')
+    if asked is not None and state != 'running':
+        state = 'unanswered' if datetime.now(timezone.utc) - asked > UNANSWERED_AFTER else 'requested'
+    elif state == 'running':
+        started = _when(status.get('started'))
+        if started and datetime.now(timezone.utc) - started > STALE_AFTER:
+            state = 'failed'
+    try:
+        with open(_update_path(LOG_FILE), encoding='utf-8', errors='replace') as handle:
+            log = ''.join(handle.readlines()[-LOG_LINES:])
+    except OSError:
+        log = ''
+    return {'state': state if state in ('requested', 'unanswered', 'running', 'done', 'failed') else 'failed',
+            'started': status.get('started'), 'finished': status.get('finished'),
+            'exit_code': status.get('exit_code'), 'log': log}
+
+
+class UpdateRefused(Exception):
+    """Why an update can't be asked for now, in words for the admin."""
+
+
+def request_update(user):
+    """Asks the server's update helper to run update.sh."""
+    if not helper_installed():
+        raise UpdateRefused("The server's update helper isn't installed, so the update has to be run on the server.")
+    run = update_run()
+    if run and run['state'] in ('requested', 'running'):
+        raise UpdateRefused('An update is already under way.')
+    note = {'requested_by': user.get_username(), 'requested_at': datetime.now(timezone.utc).isoformat()}
+    path = _update_path(REQUEST_FILE)
+    try:
+        # Written whole, then put in place, so the helper never sees half a note
+        with open(path + '.tmp', 'w', encoding='utf-8') as handle:
+            json.dump(note, handle)
+        os.replace(path + '.tmp', path)
+    except OSError:
+        raise UpdateRefused("The update couldn't be asked for: the app can't write to its update folder on the server.")
+
+
 def update_status():
     running = settings.APP_VERSION
     status = {'enabled': bool(settings.UPDATE_CHECK_REPO) and current()['update_checks'],
               'repo': settings.UPDATE_CHECK_REPO, 'current': running, 'command': update_command(),
-              'in_folder': bool(settings.INSTALL_DIR)}
+              'in_folder': bool(settings.INSTALL_DIR),
+              # Whether the app can start the update itself (scripts/update-helper.sh)
+              'helper': helper_installed(), 'run': update_run()}
     release = latest_release()
     if release:
         mine, theirs = version_tuple(running), version_tuple(release['version'])

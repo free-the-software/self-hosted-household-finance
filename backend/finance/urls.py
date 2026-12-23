@@ -32,6 +32,7 @@ urlpatterns = [
     path('import/problems/', views.import_problems, name='import-problems'),
     path('system/status/', views.system_status, name='system-status'),
     path('system/settings/', views.system_settings, name='system-settings'),
+    path('system/update/', views.system_update, name='system-update'),
     path('import/files/', views.import_files, name='import-files'),
     path('import/files/<int:pk>/signs/', views.import_file_signs, name='import-file-signs'),
     path('import/problems/<int:pk>/dismiss/', views.dismiss_import_problem, name='dismiss-import-problem'),

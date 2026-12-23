@@ -304,6 +304,9 @@ APP_VERSION = os.environ.get('APP_VERSION', '').strip()
 # Where the app is installed on the host (setup.sh writes it), so the update
 # command shown in Settings is the exact one to paste
 INSTALL_DIR = os.environ.get('INSTALL_DIR', '').strip()
+# Where the app and the server's update helper (scripts/update-helper.sh)
+# leave each other notes: the app asks for an update, the helper runs it
+UPDATE_DIR = os.environ.get('UPDATE_DIR', '/data/update')
 # The GitHub repository ("owner/name") whose releases to check once a day for
 # a newer version; set it empty to switch the check off entirely
 UPDATE_CHECK_REPO = os.environ.get('UPDATE_CHECK_REPO', 'free-the-software/self-hosted-household-finance').strip()

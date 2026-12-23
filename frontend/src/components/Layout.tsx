@@ -18,6 +18,7 @@ import api, { logout } from '../api';
 import { useTour, tourWasSeen } from './Tour';
 import { notify } from './Dialogs';
 import Logo from './Logo';
+import UpdateWindow from './UpdateWindow';
 
 const Layout = () => {
     const location = useLocation();
@@ -27,6 +28,7 @@ const Layout = () => {
     // Also on every page: the server's disk running low; and, for admins, a newer release (finance/system.py)
     const [diskWarning, setDiskWarning] = useState('');
     const [newRelease, setNewRelease] = useState('');
+    const [showUpdate, setShowUpdate] = useState(false);
     // Also on every page: accounts forecast to go below zero (finance/forecast.py)
     const [shortfalls, setShortfalls] = useState<{ id: number; name: string; deficit_date: string; projected_balance: string }[]>([]);
     const tour = useTour();
@@ -232,9 +234,11 @@ const Layout = () => {
                                 </p>
                             </div>
                             {newRelease && (
-                                <Link to="/settings?tab=storage" onClick={() => setIsNavOpen(false)} className="block text-xs text-center text-blue-400 hover:text-blue-300 mt-1">
+                                // Opens the release notes, and updating to it
+                                <button type="button" onClick={() => { setIsNavOpen(false); setShowUpdate(true); }}
+                                    className="block w-full text-xs text-center text-blue-400 hover:text-blue-300 mt-1 underline decoration-dotted underline-offset-2">
                                     Version {newRelease} is available
-                                </Link>
+                                </button>
                             )}
                         </div>
 
@@ -250,6 +254,8 @@ const Layout = () => {
                     </div>
                 </main>
             </div>
+
+            {showUpdate && <UpdateWindow onClose={() => setShowUpdate(false)} />}
 
             {/* --- PHONE TAB BAR: the most used pages under the thumb; More opens the full menu --- */}
             <nav className="md:hidden flex-shrink-0 bg-gray-900 border-t border-gray-800 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
