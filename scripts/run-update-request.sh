@@ -18,6 +18,8 @@
 # ==========================================================
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# No one is at the keyboard: git must fail, not wait for a password
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'
 
 env_value() { [ -f .env ] && sed -n "s/^$1=//p" .env | tail -1 | tr -d ' "'"'" || true; }
 data_dir=$(env_value DATA_DIR)

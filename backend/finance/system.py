@@ -209,6 +209,8 @@ def update_run():
             log = ''.join(handle.readlines()[-LOG_LINES:])
     except OSError:
         log = ''
+    # update.sh writes bold and red for a terminal: those codes are noise here
+    log = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', log)
     return {'state': state if state in ('requested', 'unanswered', 'running', 'done', 'failed') else 'failed',
             'started': status.get('started'), 'finished': status.get('finished'),
             'exit_code': status.get('exit_code'), 'log': log}

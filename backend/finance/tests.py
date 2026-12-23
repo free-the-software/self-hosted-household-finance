@@ -2198,10 +2198,11 @@ class UpdateFromTheAppTests(StorageTestCase):
         # The helper picks it up, then finishes
         os.remove(os.path.join(self.folder, 'request'))
         self.write('status.json', '{"state": "running", "started": "2099-01-01T00:00:00Z"}')
-        self.write('update.log', 'Backing up the database\nRebuilding\n')
+        self.write('update.log', '\x1b[1mBacking up the database\x1b[0m\nRebuilding\n')
         run = self.client.get('/api/system/update/').json()['run']
         self.assertEqual(run['state'], 'running')
         self.assertIn('Rebuilding', run['log'])
+        self.assertNotIn('\x1b', run['log'], "a terminal's bold codes are left out")
         self.assertEqual(self.client.post('/api/system/update/').status_code, 409)
         self.write('status.json', '{"state": "done", "started": "2099-01-01T00:00:00Z", "finished": "2099-01-01T00:05:00Z", "exit_code": 0}')
         self.assertEqual(self.client.get('/api/system/update/').json()['run']['state'], 'done')

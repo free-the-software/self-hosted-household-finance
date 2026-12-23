@@ -38,6 +38,12 @@ data_dir=${data_dir:-./data}
 case "$data_dir" in /*) ;; *) data_dir="$APP_DIR/${data_dir#./}" ;; esac
 UPDATE_DIR="$data_dir/update"
 
+# Whether git can fetch with no login session: no SSH agent, no prompts
+can_fetch_unattended() {
+    env -u SSH_AUTH_SOCK GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' \
+        git ls-remote --quiet origin HEAD >/dev/null 2>&1
+}
+
 action=${1:-status}
 case "$action" in
 install)
@@ -45,7 +51,20 @@ install)
     [ -f .env ] || fail "No .env here. Run this from the folder the app is installed in."
     docker info >/dev/null 2>&1 || fail "You can't run docker as $(id -un), so updates couldn't run as you either. (Add yourself to the docker group, sign in again, then run this again.)"
     command -v systemctl >/dev/null 2>&1 || fail "This server doesn't use systemd, so the helper can't be installed. Updates still work with ./scripts/update.sh."
-    if [ -f "$UNIT_DIR/$NAME.service" ] && ! grep -q "WorkingDirectory=$APP_DIR\$" "$UNIT_DIR/$NAME.service"; then
+    # The helper runs from systemd, with no login session: no SSH agent and
+    # no one to type a passphrase. Fetching has to work without them
+    if ! can_fetch_unattended; then
+        remote=$(git remote get-url origin 2>/dev/null || echo '?')
+        case "$remote" in
+        git@*|ssh://*)
+            fail "git fetches over SSH here ($remote), which needs your SSH key or agent, and the helper runs without them.
+The repository is public, so fetching over HTTPS needs no key. Switch to it, then run this again:
+    git remote set-url origin https://github.com/${remote#*github.com[:/]}" ;;
+        *)
+            fail "git can't fetch from $remote without someone at the keyboard, so updates from the app would fail. Check that 'git fetch' works, then run this again." ;;
+        esac
+    fi
+        if [ -f "$UNIT_DIR/$NAME.service" ] && ! grep -q "WorkingDirectory=$APP_DIR\$" "$UNIT_DIR/$NAME.service"; then
         fail "An update helper is already installed for another copy of the app ($(sed -n 's/^WorkingDirectory=//p' "$UNIT_DIR/$NAME.service")). Remove it there first."
     fi
 
@@ -111,6 +130,7 @@ status)
     else
         echo "The update helper isn't installed. To install it: ./scripts/update-helper.sh install"
     fi
+    can_fetch_unattended || echo "Warning: git can't fetch from origin without your SSH key or a prompt, so updates from the app will fail. (Over HTTPS it can: git remote set-url origin https://github.com/...)"
     if [ -f "$UPDATE_DIR/status.json" ]; then
         echo "Last update asked for in the app: $(cat "$UPDATE_DIR/status.json")"
     fi
