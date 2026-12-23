@@ -4134,6 +4134,31 @@ class DashboardTests(StorageTestCase):
         food = budget_by_category(rows, 'EXP', last_month_by_subcategory(date(2026, 12, 31)))[0]
         self.assertEqual(food['last_month_by_today'], Decimal('100.00'))
 
+    def test_a_past_month_and_the_year_to_date(self):
+        from finance.dashboard import period_end, previous_by_subcategory, spending_trend
+        today = date(2026, 12, 5)
+        self.assertEqual(period_end(2026, 12, today), today)
+        self.assertEqual(period_end(2026, 11, today), date(2026, 11, 30), 'a past month runs to its end')
+        self.assertEqual(period_end(2026, None, today), today)
+        self.assertEqual(period_end(2025, None, today), date(2025, 12, 31))
+        # Last year's November spending, to compare the year to date with
+        Transaction.objects.create(account=self.card, fitid='LAST-YEAR', dtposted=date(2025, 11, 10), trnamt=Decimal('-70.00'),
+                                   name='LAST-YEAR', subcategory=self.food, status='C')
+        trend = spending_trend(today, year_to_date=True)
+        self.assertEqual(trend['unit'], 'month')
+        self.assertEqual([str(v) for v in trend['current']][-2:], ['100.00', '140.00'], 'November, then December to the 5th')
+        self.assertEqual(len(trend['previous']), 12)
+        self.assertEqual(trend['previous_by_now'], Decimal('70.00'))
+        self.assertEqual(trend['spent'], Decimal('140.00'))
+        last = previous_by_subcategory(today, year_to_date=True)
+        self.assertEqual(last['total'][self.food.id], Decimal('-70.00'))
+        response = self.client.get('/api/dashboard/?year=2026&month=11')
+        self.assertEqual(response.status_code, 200)
+        food = response.json()['budget']['EXP'][0]
+        self.assertEqual(Decimal(str(food['spent'])), Decimal('100.00'))
+        self.assertEqual(response.json()['period']['end'], '2026-11-30')
+        self.assertEqual(self.client.get('/api/dashboard/?year=2099&month=ytd').status_code, 400)
+
     def test_a_category_lists_the_transactions_behind_its_total(self):
         # What the Dashboard's budget rows open: several subcategories at once,
         # each transaction with the part that counts toward them

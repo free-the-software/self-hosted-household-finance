@@ -8,6 +8,7 @@ import { apiFetch } from '../api';
 import { notify } from './Dialogs';
 import PlanBudget from './PlanBudget';
 import BudgetSuggestions, { positiveOnly } from './BudgetSuggestions';
+import PeriodPicker from './PeriodPicker';
 import type { QuickPlan } from './BudgetSuggestions';
 
 // --- Types ---
@@ -208,14 +209,11 @@ const BudgetView = () => {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Budget to Actual <span className="text-gray-500 font-normal text-xl">{periodLabel}</span></h1>
         
-        <div className="flex flex-wrap items-center gap-6 bg-gray-900/50 p-2 px-4 rounded-xl border border-gray-800">
-          <select 
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="bg-gray-800 border border-gray-700 text-white text-sm rounded-lg p-1.5 focus:ring-blue-500 outline-none"
-          >
-            {(data?.years?.includes(year) ? data.years : [...(data?.years || []), year].sort()).map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-gray-900/50 p-2 px-4 rounded-xl border border-gray-800">
+          {/* A month or the whole year; budgets can be looked at up to next year (the latest the server lists) */}
+          <PeriodPicker value={{ year, month: wholeYear ? null : Number(month) }}
+            onChange={next => { setYear(next.year); setMonth(next.month ?? 'year'); }}
+            latest={{ year: Math.max(new Date().getFullYear() + 1, ...(data?.years || [])), month: 12 }} />
 
           <button onClick={() => setPlanning(year + 1)}
             className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-500/50 text-blue-300 hover:bg-blue-900/30"
@@ -235,33 +233,6 @@ const BudgetView = () => {
             <span className="ml-2 text-xs font-bold text-gray-300 uppercase tracking-widest">Expand</span>
           </label>
         </div>
-      </div>
-
-      {/* --- Month Pills --- */}
-      <div className="flex flex-wrap gap-2">
-        {Array.from({length: 12}, (_, i) => i + 1).map(m => (
-          <button
-            key={m}
-            onClick={() => setMonth(m)}
-            className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                month === m 
-                ? "bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-900/20" 
-                : "bg-gray-900 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-white"
-            }`}
-          >
-            {monthName(m)}
-          </button>
-        ))}
-        <button
-          onClick={() => setMonth('year')}
-          className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-all border ${
-              wholeYear
-              ? "bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-900/20"
-              : "bg-gray-900 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-white"
-          }`}
-        >
-          {year === new Date().getFullYear() ? 'Year to date' : 'Full year'}
-        </button>
       </div>
 
       {/* --- KPI Summary Cards --- */}

@@ -98,6 +98,69 @@ def last_month_by_subcategory(today):
     return {'by_today': actual_by_subcategory(last_start, same_day), 'total': actual_by_subcategory(last_start, last_end)}
 
 
+def _same_day_last_year(day):
+    return date(day.year - 1, day.month, min(day.day, monthrange(day.year - 1, day.month)[1]))
+
+
+def period_end(year, month, today):
+    """
+    The day a Dashboard period runs to: today in the current month (or, for
+    the year to date, the current year), else the period's last day. month
+    is a number, or None for the year to date.
+    """
+    if month is None:
+        return today if year == today.year else date(year, 12, 31)
+    if (year, month) == (today.year, today.month):
+        return today
+    return date(year, month, monthrange(year, month)[1])
+
+
+def previous_by_subcategory(day, year_to_date=False):
+    """
+    What the period before brought in, by subcategory, to compare with: for
+    a month, last month (last_month_by_subcategory); for the year to date,
+    last year up to the same day (`by_today`) and all of it (`total`).
+    """
+    if not year_to_date:
+        return last_month_by_subcategory(day)
+    start = date(day.year - 1, 1, 1)
+    return {'by_today': actual_by_subcategory(start, _same_day_last_year(day)),
+            'total': actual_by_subcategory(start, date(day.year - 1, 12, 31))}
+
+
+def spending_trend(day, year_to_date=False):
+    """
+    The Spending card: running totals of spending, this period beside the
+    one before. A month runs day by day beside last month (spending_pace);
+    the year to date runs month by month beside last year. Returns
+    {'unit': 'day' or 'month', 'current', 'previous', 'length', 'spent',
+    'previous_by_now' (by the same day), 'previous_total'}.
+    """
+    if not year_to_date:
+        pace = spending_pace(day)
+        return {'unit': 'day', 'current': pace['this_month'], 'previous': pace['last_month'],
+                'length': pace['days_in_month'], 'spent': pace['spent'],
+                'previous_by_now': pace['last_month_by_today'], 'previous_total': pace['last_month_total']}
+    days = spending_by_day(date(day.year - 1, 1, 1), day)
+
+    def running_by_month(year, last_month, last_day):
+        total, out = ZERO, []
+        for month in range(1, last_month + 1):
+            end = last_day if month == last_month else date(year, month, monthrange(year, month)[1])
+            start = date(year, month, 1)
+            total += sum((amount for when, amount in days.items() if start <= when <= end), ZERO)
+            out.append(total)
+        return out
+
+    current = running_by_month(day.year, day.month, day)
+    previous = running_by_month(day.year - 1, 12, date(day.year - 1, 12, 31))
+    same_day = _same_day_last_year(day)
+    by_now = sum((amount for when, amount in days.items() if date(day.year - 1, 1, 1) <= when <= same_day), ZERO)
+    return {'unit': 'month', 'current': current, 'previous': previous, 'length': 12,
+            'spent': current[-1] if current else ZERO, 'previous_by_now': by_now,
+            'previous_total': previous[-1] if previous else ZERO}
+
+
 def budget_by_category(rows, kind='EXP', last=None):
     """
     Expense (EXP) or income (INC) categories this month: budget, and what
