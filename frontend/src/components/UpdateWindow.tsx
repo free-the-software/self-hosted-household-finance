@@ -14,7 +14,7 @@ import CommandBox from './CommandBox';
 
 interface Run { state: 'requested' | 'unanswered' | 'running' | 'done' | 'failed'; started?: string; finished?: string; exit_code?: number; log: string; }
 interface Update {
-    current: string; command: string; latest?: string; newer?: boolean; url?: string; notes?: string;
+    current: string; command: string; latest?: string; newer?: boolean; version_known?: boolean; url?: string; notes?: string;
     helper?: boolean; run?: Run | null;
 }
 type Stage = 'notes' | 'confirm' | 'following';
@@ -32,7 +32,8 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
     const logBox = useRef<HTMLPreElement>(null);
 
     useEffect(() => {
-        api.get('/system/status/').then(res => {
+        // Asks GitHub afresh: the last check may be hours old
+        api.get('/system/status/', { params: { fresh: 1 } }).then(res => {
             const found: Update | null = res.data.update;
             setUpdate(found);
             if (!found) return;
@@ -71,6 +72,10 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
     };
 
     const updated = run?.state === 'done' && version && version !== from;
+    // update.sh found nothing to install (and nothing to rebuild)
+    const nothingNew = run?.state === 'done' && /Already up to date\./.test(run.log) && !/needs rebuilding/.test(run.log);
+    // Finished and rebuilt: the new pages need a reload, even where no version is recorded (a development copy)
+    const reloadable = run?.state === 'done' && !nothingNew;
     const button = 'px-4 py-2 rounded-lg text-sm font-bold';
     const title = stage === 'following' ? 'Updating' : update?.newer ? `Version ${update.latest} is available` : 'Updates';
 
@@ -82,7 +87,7 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
                 <div className="flex justify-between items-start gap-3 p-5 border-b border-gray-800">
                     <div>
                         <h2 className="text-lg font-bold text-white">{title}</h2>
-                        {update && <p className="text-xs text-gray-400 mt-1">You have version {from || 'built from source'}.</p>}
+                        {update && <p className="text-xs text-gray-400 mt-1">{from ? `You have version ${from}.` : "This copy's version isn't recorded (a development or hand-made build)."}</p>}
                     </div>
                     {(stage !== 'following' || finished) && (
                         <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-white p-1"><XMarkIcon className="w-6 h-6" /></button>
@@ -99,7 +104,9 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
                                 ? <div className="text-gray-300 whitespace-pre-line text-xs bg-black/30 border border-gray-800 rounded-lg p-3 max-h-80 overflow-y-auto">{update.notes}</div>
                                 : <p className="text-gray-400">This release has no notes.</p>}
                             {update.url && <a href={update.url} target="_blank" rel="noreferrer" className="text-xs text-blue-400 underline">The release on GitHub</a>}
-                        </>) : <p className="text-gray-400">You're on the latest release{update.latest ? ` (${update.latest})` : ''}.</p>}
+                        </>) : update.latest && update.version_known === false
+                            ? <p className="text-gray-400">The latest release is {update.latest}. This copy's version isn't recorded, so the app can't tell whether it has it.</p>
+                            : <p className="text-gray-400">You're on the latest release{update.latest ? ` (${update.latest})` : ''}.</p>}
                         {update.newer && !update.helper && (
                             <div className="space-y-2">
                                 <p className="text-xs font-bold text-gray-400 uppercase">To update, run this on the server</p>
@@ -124,14 +131,16 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
 
                     {stage === 'following' && (
                         <div className="space-y-3">
-                            <p className={`flex items-center gap-2 font-bold ${run?.state === 'failed' || run?.state === 'unanswered' ? 'text-red-400' : updated ? 'text-green-400' : 'text-white'}`} role="status">
+                            <p className={`flex items-center gap-2 font-bold ${run?.state === 'failed' || run?.state === 'unanswered' ? 'text-red-400' : run?.state === 'done' ? 'text-green-400' : 'text-white'}`} role="status">
                                 {!finished && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
                                 {!run || run.state === 'requested' ? 'Waiting for the server to start the update...'
                                     : run.state === 'running' ? (reachable ? 'Updating: backing up, then rebuilding...' : 'The app is restarting...')
                                     : run.state === 'unanswered' ? "The server didn't start the update: its update helper isn't running."
                                     : run.state === 'failed' ? 'The update failed. The log is below.'
                                     : updated ? `Updated to version ${version}.`
-                                    : `The update finished; the app is still on version ${version}.`}
+                                    : nothingNew ? 'Already up to date: there was nothing new to install.'
+                                    : version ? `The update finished, but the app still says version ${version}. Reload to check.`
+                                    : 'The update finished. Reload the app to see it.'}
                             </p>
                             {run?.state === 'unanswered' && (
                                 <p className="text-xs text-gray-400">On the server, <code>./scripts/update-helper.sh status</code> says why; or run the update there: <code>{update?.command}</code></p>
@@ -156,7 +165,7 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
                     </>)}
                     {stage === 'following' && finished && (
                         // The new version's pages need a reload to be seen
-                        updated ? <button onClick={() => window.location.reload()} className={`${button} bg-blue-600 hover:bg-blue-500 text-white`}>Reload the app</button>
+                        reloadable ? <button onClick={() => window.location.reload()} className={`${button} bg-blue-600 hover:bg-blue-500 text-white`}>Reload the app</button>
                             : <button onClick={onClose} className={`${button} text-gray-300 hover:text-white`}>Close</button>
                     )}
                 </div>

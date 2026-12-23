@@ -2198,10 +2198,11 @@ class UpdateFromTheAppTests(StorageTestCase):
         # The helper picks it up, then finishes
         os.remove(os.path.join(self.folder, 'request'))
         self.write('status.json', '{"state": "running", "started": "2099-01-01T00:00:00Z"}')
-        self.write('update.log', 'Backing up the database\nRebuilding\n')
+        self.write('update.log', '\x1b[1mBacking up the database\x1b[0m\nRebuilding\n')
         run = self.client.get('/api/system/update/').json()['run']
         self.assertEqual(run['state'], 'running')
         self.assertIn('Rebuilding', run['log'])
+        self.assertNotIn('\x1b', run['log'], "a terminal's bold codes are left out")
         self.assertEqual(self.client.post('/api/system/update/').status_code, 409)
         self.write('status.json', '{"state": "done", "started": "2099-01-01T00:00:00Z", "finished": "2099-01-01T00:05:00Z", "exit_code": 0}')
         self.assertEqual(self.client.get('/api/system/update/').json()['run']['state'], 'done')
@@ -2242,6 +2243,28 @@ class SystemStatusTests(StorageTestCase):
         self.assertIn('3.0 GB of disk space left', disk['message'])
         with mock.patch('finance.system.shutil.disk_usage', return_value=usage(100 * gb, 50 * gb, 50 * gb)):
             self.assertFalse(self.client.get('/api/system/status/').json()['disk']['low'])
+
+    def test_no_recorded_version_is_never_told_to_update(self):
+        release = mock.Mock(status_code=200, json=lambda: {'tag_name': 'v1.4.0', 'html_url': '', 'body': ''})
+        release.raise_for_status = lambda: None
+        with override_settings(UPDATE_CHECK_REPO='o/r', APP_VERSION=''), mock.patch('finance.system.requests.get', return_value=release):
+            update = self.client.get('/api/system/status/').json()['update']
+        self.assertEqual((update['latest'], update['newer'], update['version_known']), ('1.4.0', False, False))
+
+    def test_fresh_asks_github_again(self):
+        answers = iter(['v1.3.1', 'v1.4.0'])
+
+        def release(*args, **kwargs):
+            reply = mock.Mock(status_code=200)
+            tag = next(answers)
+            reply.json = lambda: {'tag_name': tag, 'html_url': '', 'body': ''}
+            reply.raise_for_status = lambda: None
+            return reply
+        with override_settings(UPDATE_CHECK_REPO='o/r', APP_VERSION='1.3.0'), mock.patch('finance.system.requests.get', side_effect=release):
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.3.1')
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.3.1', 'remembered')
+            self.assertEqual(self.client.get('/api/system/status/?fresh=1').json()['update']['latest'], '1.4.0')
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.4.0', 'and remembered from then on')
 
     def test_no_check_until_a_repository_is_set(self):
         with mock.patch('finance.system.requests.get') as asked:

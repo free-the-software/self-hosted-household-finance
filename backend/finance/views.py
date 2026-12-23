@@ -1595,9 +1595,13 @@ def system_settings(request):
 
 @api_view(['GET'])
 def system_status(request):
-    """Free disk space for everyone signed in; whether a newer release is out, for admins."""
+    """
+    Free disk space for everyone signed in; whether a newer release is out,
+    for admins (?fresh=1 asks GitHub now rather than going by the last check).
+    """
+    fresh = request.query_params.get('fresh') == '1'
     return Response({'disk': system.disk_status(),
-                     'update': system.update_status() if request.user.is_staff else None})
+                     'update': system.update_status(fresh) if request.user.is_staff else None})
 
 
 @api_view(['GET', 'POST'])
