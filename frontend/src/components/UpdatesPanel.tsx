@@ -4,21 +4,24 @@
 import { useEffect, useState } from 'react';
 import api from '../api';
 import CommandBox from './CommandBox';
+import UpdateWindow from './UpdateWindow';
 
 // Settings → Storage: the version, whether a newer release is out, and the
 // command to update with, ready to paste on the server (finance/system.py).
-// The app never updates itself: it has no control over Docker.
+// Where the server's update helper is installed, admins can update from here
+// (UpdateWindow); the app itself never touches Docker.
 
 export interface SystemStatus {
     disk: { known: boolean; low: boolean; free_gb?: number; total_gb?: number; message?: string };
     update: null | {
         enabled: boolean; current: string; command: string; in_folder: boolean;
-        latest?: string; newer?: boolean; url?: string; notes?: string;
+        latest?: string; newer?: boolean; url?: string; notes?: string; helper?: boolean;
     };
 }
 
 const UpdatesPanel = () => {
     const [status, setStatus] = useState<SystemStatus | null>(null);
+    const [showUpdate, setShowUpdate] = useState(false);
 
     useEffect(() => {
         api.get('/system/status/').then(res => setStatus(res.data)).catch(() => undefined);
@@ -43,8 +46,10 @@ const UpdatesPanel = () => {
                     {update.newer ? (
                         <div className="bg-blue-900/20 border border-blue-500/40 rounded-lg p-3 text-sm space-y-2">
                             <p className="text-blue-200 font-bold">Version {update.latest} is available.</p>
-                            {update.notes && <p className="text-gray-300 whitespace-pre-line max-h-40 overflow-y-auto text-xs">{update.notes}</p>}
-                            {update.url && <a href={update.url} target="_blank" rel="noreferrer" className="text-xs text-blue-400 underline">What's new, in full</a>}
+                            <button type="button" onClick={() => setShowUpdate(true)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white">
+                                {update.helper ? "See what's new and update" : "See what's new"}
+                            </button>
                         </div>
                     ) : update.latest ? (
                         <p className="text-sm text-gray-400">You're on the latest release ({update.latest}).</p>
@@ -53,15 +58,17 @@ const UpdatesPanel = () => {
                     ) : null}
 
                     <div>
-                        <p className="text-xs font-bold text-gray-400 uppercase mb-1">To update, run this on the server</p>
+                        <p className="text-xs font-bold text-gray-400 uppercase mb-1">{update.helper ? 'Or run this on the server' : 'To update, run this on the server'}</p>
                         <CommandBox command={update.command} />
                         <p className="text-xs text-gray-500 mt-1">
                             {!update.in_folder && 'From the folder the app is installed in. '}
                             It backs up the database first, then updates, restarts and tidies up. <code>--check</code> only says what's new.
+                            {!update.helper && <> To update from the app instead, install the update helper once on the server: <code>./scripts/update-helper.sh install</code></>}
                         </p>
                     </div>
                 </div>
             )}
+            {showUpdate && <UpdateWindow onClose={() => setShowUpdate(false)} />}
         </div>
     );
 };

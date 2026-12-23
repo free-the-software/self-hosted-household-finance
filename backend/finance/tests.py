@@ -2164,6 +2164,65 @@ class CategoryChangesTests(StorageTestCase):
             self.grocery.delete()
 
 
+class UpdateFromTheAppTests(StorageTestCase):
+    """An admin asks for an update; the server's helper runs it (finance/system.py, scripts/update-helper.sh)."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        overrides = override_settings(UPDATE_DIR=self.folder, APP_VERSION='1.4.0')
+        overrides.enable()
+        self.addCleanup(overrides.disable)
+
+    def write(self, name, text):
+        with open(os.path.join(self.folder, name), 'w') as handle:
+            handle.write(text)
+
+    def test_without_the_helper_the_update_is_run_on_the_server(self):
+        response = self.client.post('/api/system/update/')
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("helper isn't installed", response.json()['error'])
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'request')))
+
+    def test_asking_leaves_a_note_and_the_helper_reports_back(self):
+        self.write('helper.json', '{"installed": "2026-12-23T00:00:00Z"}')
+        self.assertTrue(self.client.get('/api/system/update/').json()['helper'])
+        response = self.client.post('/api/system/update/')
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json()['run']['state'], 'requested')
+        with open(os.path.join(self.folder, 'request')) as handle:
+            self.assertEqual(json.load(handle)['requested_by'], 'admin')
+        self.assertEqual(self.client.post('/api/system/update/').status_code, 409, 'one at a time')
+
+        # The helper picks it up, then finishes
+        os.remove(os.path.join(self.folder, 'request'))
+        self.write('status.json', '{"state": "running", "started": "2099-01-01T00:00:00Z"}')
+        self.write('update.log', 'Backing up the database\nRebuilding\n')
+        run = self.client.get('/api/system/update/').json()['run']
+        self.assertEqual(run['state'], 'running')
+        self.assertIn('Rebuilding', run['log'])
+        self.assertEqual(self.client.post('/api/system/update/').status_code, 409)
+        self.write('status.json', '{"state": "done", "started": "2099-01-01T00:00:00Z", "finished": "2099-01-01T00:05:00Z", "exit_code": 0}')
+        self.assertEqual(self.client.get('/api/system/update/').json()['run']['state'], 'done')
+        self.assertEqual(self.client.post('/api/system/update/').status_code, 202, 'another, once it is done')
+
+    def test_a_note_the_helper_never_picks_up(self):
+        self.write('helper.json', '{}')
+        self.write('request', '{}')
+        old = time.time() - 600
+        os.utime(os.path.join(self.folder, 'request'), (old, old))
+        self.assertEqual(self.client.get('/api/system/update/').json()['run']['state'], 'unanswered')
+        self.assertEqual(self.client.post('/api/system/update/').status_code, 202, 'asking again is allowed')
+
+    def test_admins_only(self):
+        self.write('helper.json', '{}')
+        self.as_member()
+        self.assertEqual(self.client.post('/api/system/update/').status_code, 403)
+        self.assertEqual(self.client.get('/api/system/update/').status_code, 403)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, 'request')))
+
+
 class SystemStatusTests(StorageTestCase):
     """Free disk space and whether a newer release is out; nothing is ever installed by the app."""
 

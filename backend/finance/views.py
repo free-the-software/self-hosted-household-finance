@@ -1600,6 +1600,23 @@ def system_status(request):
                      'update': system.update_status() if request.user.is_staff else None})
 
 
+@api_view(['GET', 'POST'])
+def system_update(request):
+    """
+    Admins: GET how an update asked for here is going; POST asks the
+    server's update helper to run scripts/update.sh (finance/system.py).
+    """
+    if not request.user.is_staff:
+        return Response({'error': 'Only an administrator can update the app.'}, status=status.HTTP_403_FORBIDDEN)
+    if request.method == 'POST':
+        try:
+            system.request_update(request.user)
+        except system.UpdateRefused as refused:
+            return Response({'error': str(refused)}, status=status.HTTP_409_CONFLICT)
+        return Response({'run': system.update_run(), 'current': settings.APP_VERSION}, status=status.HTTP_202_ACCEPTED)
+    return Response({'run': system.update_run(), 'current': settings.APP_VERSION, 'helper': system.helper_installed()})
+
+
 @api_view(['PUT'])
 def backup_schedule(request):
     if not request.user.is_staff:
