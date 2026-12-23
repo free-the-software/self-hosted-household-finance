@@ -147,18 +147,21 @@ class StandardResultsSetPagination(PageNumberPagination):
             return None
         return super().paginate_queryset(queryset, request, view)
 
-def in_subcategory(queryset, subcategory_id):
+def in_subcategory(queryset, subcategory_ids):
     """
-    The transactions that count toward a subcategory, the same way the budget
-    adds them up: an unsplit transaction by its own category, a split one by
-    its parts. Each gets `subcategory_amount`, the part that counts: the whole
-    amount, or the sum of its split lines in this subcategory.
+    The transactions that count toward a subcategory (or several: a whole
+    category on the Dashboard), the same way the budget adds them up: an
+    unsplit transaction by its own category, a split one by its parts. Each
+    gets `subcategory_amount`, the part that counts: the whole amount, or the
+    sum of its split lines in these subcategories.
     """
+    if isinstance(subcategory_ids, int):
+        subcategory_ids = [subcategory_ids]
     parts = TransactionSplit.objects.filter(transaction=OuterRef('pk'))
-    parts_here = parts.filter(subcategory_id=subcategory_id)
+    parts_here = parts.filter(subcategory_id__in=subcategory_ids)
     share = parts_here.order_by().values('transaction').annotate(total=Sum('amount')).values('total')[:1]
     return queryset.annotate(has_split_lines=Exists(parts)).filter(
-        Q(has_split_lines=False, subcategory_id=subcategory_id) | Q(Exists(parts_here))
+        Q(has_split_lines=False, subcategory_id__in=subcategory_ids) | Q(Exists(parts_here))
     ).annotate(subcategory_amount=Case(
         When(has_split_lines=True, then=Subquery(share)),
         default=F('trnamt'),
@@ -196,7 +199,9 @@ class TransactionViewSet(viewsets.ModelViewSet):
             # Uncategorized: no category, no split lines, and not a transfer
             queryset = queryset.filter(subcategory__isnull=True, linked_transaction__isnull=True, splits__isnull=True)
         elif subcat:
-            queryset = in_subcategory(queryset, whole_number(subcat, 'subcategory', 1, 2**31 - 1))
+            # One subcategory, or several separated by commas (a whole category)
+            ids = [whole_number(part.strip(), 'subcategory', 1, 2**31 - 1) for part in subcat.split(',')[:500] if part.strip()]
+            queryset = in_subcategory(queryset, ids)
 
         # ==========================================
         # TIMEFRAME FILTERS FOR URL PARAMETERS
@@ -1466,26 +1471,41 @@ def net_worth(request):
 @api_view(['GET'])
 def dashboard_overview(request):
     """
-    The Dashboard (finance/dashboard.py): this month's totals as Budget to
-    Actual counts them, budget against spending by category, spending so far
-    beside last month's, the most recent transactions, and recurring ones due
-    in the next 30 days. Net worth comes from /api/net-worth/.
+    The Dashboard (finance/dashboard.py) for a month or the year to date:
+    ?year=2026&month=11, or ?year=2026&month=ytd; this month when left out.
+    Totals as Budget to Actual counts them, budget against spending by
+    category (with the period before, to compare), spending beside the
+    period before, and, always as of today, the most recent transactions
+    and recurring ones due in the next 30 days. Net worth comes from
+    /api/net-worth/.
     """
     today = date.today()
-    month = budget_summary(today.year, today.month, today.month)
-    totals = month['summary']
+    params = request.query_params
+    year = whole_number(params.get('year', today.year), 'year', 1900, today.year)
+    asked = params.get('month', '')
+    year_to_date = asked == 'ytd'
+    month = None if year_to_date else whole_number(asked or (today.month if year == today.year else 12), 'month', 1, 12)
+    if month and (year, month) > (today.year, today.month):
+        return Response({'error': "That month hasn't started yet."}, status=status.HTTP_400_BAD_REQUEST)
+    day = dashboard.period_end(year, month, today)
+    period = budget_summary(year, 1 if year_to_date else month, day.month)
+    totals = period['summary']
     income, expenses = totals['income_actual'], -totals['expense_actual']
     recent = transactions_with_details().filter(dtposted__lte=today).order_by('-dtposted', '-id')[:6]
+    last = dashboard.previous_by_subcategory(day, year_to_date)
     return Response({
         'today': today,
+        # The period shown: a month or the year to date, and the day it runs to
+        'period': {'year': year, 'month': month, 'year_to_date': year_to_date, 'end': day,
+                   'is_current': day == today},
         'month': {
             'income': income, 'expenses': expenses, 'net': income - expenses,
             # Of each dollar earned, how much was kept
             'savings_rate': round((income - expenses) / income * 100, 1) if income > 0 else None,
             'income_budget': totals['income_budget'], 'expense_budget': totals['expense_budget'],
         },
-        'budget': {kind: dashboard.budget_by_category(month['rows'], kind) for kind in ('EXP', 'INC')},
-        'spending': dashboard.spending_pace(today),
+        'budget': {kind: dashboard.budget_by_category(period['rows'], kind, last) for kind in ('EXP', 'INC')},
+        'spending': dashboard.spending_trend(day, year_to_date),
         'recent': TransactionSerializer(recent, many=True).data,
         'upcoming': dashboard.upcoming_recurring(today),
     })

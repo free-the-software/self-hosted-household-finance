@@ -4123,14 +4123,65 @@ class DashboardTests(StorageTestCase):
         self.assertEqual(pace['last_month_total'], Decimal('100.00'))
         self.assertEqual(pace['spent'], Decimal('40.00'))
 
+    def test_budget_rows_carry_last_month(self):
+        from finance.dashboard import budget_by_category, last_month_by_subcategory
+        rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
+        rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
+        food = budget_by_category(rows, 'EXP', last_month_by_subcategory(date(2026, 12, 5)))[0]
+        self.assertEqual(food['last_month_by_today'], Decimal('40.00'), 'November 1-5')
+        self.assertEqual(food['last_month_total'], Decimal('100.00'))
+        # The 31st compares with the last day of a 30-day month
+        food = budget_by_category(rows, 'EXP', last_month_by_subcategory(date(2026, 12, 31)))[0]
+        self.assertEqual(food['last_month_by_today'], Decimal('100.00'))
+
+    def test_a_past_month_and_the_year_to_date(self):
+        from finance.dashboard import period_end, previous_by_subcategory, spending_trend
+        today = date(2026, 12, 5)
+        self.assertEqual(period_end(2026, 12, today), today)
+        self.assertEqual(period_end(2026, 11, today), date(2026, 11, 30), 'a past month runs to its end')
+        self.assertEqual(period_end(2026, None, today), today)
+        self.assertEqual(period_end(2025, None, today), date(2025, 12, 31))
+        # Last year's November spending, to compare the year to date with
+        Transaction.objects.create(account=self.card, fitid='LAST-YEAR', dtposted=date(2025, 11, 10), trnamt=Decimal('-70.00'),
+                                   name='LAST-YEAR', subcategory=self.food, status='C')
+        trend = spending_trend(today, year_to_date=True)
+        self.assertEqual(trend['unit'], 'month')
+        self.assertEqual([str(v) for v in trend['current']][-2:], ['100.00', '140.00'], 'November, then December to the 5th')
+        self.assertEqual(len(trend['previous']), 12)
+        self.assertEqual(trend['previous_by_now'], Decimal('70.00'))
+        self.assertEqual(trend['spent'], Decimal('140.00'))
+        last = previous_by_subcategory(today, year_to_date=True)
+        self.assertEqual(last['total'][self.food.id], Decimal('-70.00'))
+        response = self.client.get('/api/dashboard/?year=2026&month=11')
+        self.assertEqual(response.status_code, 200)
+        food = response.json()['budget']['EXP'][0]
+        self.assertEqual(Decimal(str(food['spent'])), Decimal('100.00'))
+        self.assertEqual(response.json()['period']['end'], '2026-11-30')
+        self.assertEqual(self.client.get('/api/dashboard/?year=2099&month=ytd').status_code, 400)
+
+    def test_a_category_lists_the_transactions_behind_its_total(self):
+        # What the Dashboard's budget rows open: several subcategories at once,
+        # each transaction with the part that counts toward them
+        from finance.models import Category, SubCategory
+        snacks = SubCategory.objects.create(name='Snacks', category=self.food.category)
+        Transaction.objects.create(account=self.card, fitid='SNACK', dtposted=date(2026, 12, 6), trnamt=Decimal('-7.00'),
+                                   name='SNACK', subcategory=snacks, status='C')
+        found = self.client.get(f'/api/transactions/?subcategory={self.food.id},{snacks.id}&year=2026&month=12').json()
+        self.assertEqual(sorted((tx['description'], str(tx['subcategory_amount'])) for tx in found),
+                         [('DEC-1', '-25.00'), ('REFUND', '5.00'), ('SNACK', '-7.00'), ('SPLIT', '-20.00')],
+                         'the split counts only its line here; the transfer and income are left out')
+        self.assertEqual(self.client.get('/api/transactions/?subcategory=1,junk').status_code, 400)
+
     def test_budget_by_category_and_upcoming_recurring(self):
         from finance.dashboard import budget_by_category, upcoming_recurring
         from finance.models import Budget, RecurringTransaction
         Budget.objects.create(subcategory=self.food, year=2026, month=12, amount=Decimal('300.00'))
         rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
         rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
-        self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00')}])
-        self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00')}],
+        self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00'),
+                                                     'subcategory_ids': [self.food.id]}])
+        self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00'),
+                                                            'subcategory_ids': [self.pay.id]}],
                          'income received, less the split line filed under it')
         RecurringTransaction.objects.create(name='Rent', amount=Decimal('-1500'), account=self.card, frequency='MONTHLY', start_date=date(2026, 12, 20))
         RecurringTransaction.objects.create(name='Gym', amount=Decimal('-30'), account=self.card, frequency='WEEKLY', start_date=date(2026, 11, 30))
