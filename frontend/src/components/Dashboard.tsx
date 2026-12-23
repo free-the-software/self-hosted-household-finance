@@ -23,7 +23,8 @@ const AXIS_TEXT = '#9ca3af';
 const SURFACE = '#111827';
 
 interface Month { income: string; expenses: string; net: string; savings_rate: string | null; income_budget: string; expense_budget: string; }
-interface BudgetRow { category: string; budget: string; spent: string; subcategory_ids: number[]; last_month_by_today?: string; last_month_total?: string; }
+interface SubBudget { id: number; name: string; budget: string; spent: string; }
+interface BudgetRow { category: string; budget: string; spent: string; subcategory_ids: number[]; subcategories?: SubBudget[]; last_month_by_today?: string; last_month_total?: string; }
 // Running totals of spending, this period beside the one before: by day for a month, by month for the year to date
 interface Spending { unit: 'day' | 'month'; current: string[]; previous: string[]; length: number; spent: string; previous_by_now: string; previous_total: string; }
 interface Period { year: number; month: number | null; year_to_date: boolean; end: string; is_current: boolean; }
@@ -163,6 +164,54 @@ const SpendingChart = ({ spending, period }: { spending: Spending; period: Perio
     );
 };
 
+// One budget line: name and budget, a bar coloured by how much is used, and what
+// was spent and is left. Used for each category and, in its window, each sub-category
+const BudgetLine = ({ name, budget: budgetText, spent: spentText, income, dim = false }: {
+    name: string; budget: string; spent: string; income: boolean; dim?: boolean;
+}) => {
+    const budget = Number(budgetText), spent = Number(spentText);
+    const over = budget > 0 && spent > budget;
+    // Never below empty: refunds can outweigh spending (spent comes out negative),
+    // and a negative width is ignored by the browser, which then fills the bar
+    const share = Math.max(0, budget > 0 ? Math.min(spent / budget, 1) : spent > 0 ? 1 : 0);
+    const left = budget - spent;
+    return (
+        <div className={dim ? 'opacity-50' : ''}>
+            <div className="flex justify-between text-sm gap-3">
+                <span className="text-white truncate">{name}</span>
+                <span className="text-gray-400 shrink-0">{budget > 0 ? `${money(budget)} budget` : 'Not budgeted'}</span>
+            </div>
+            <div className="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"
+                role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={Math.max(spent, 0)}
+                aria-label={`${name} ${income ? 'received' : 'spent'}`}>
+                {/* Spending: green with room to spare, yellow from 90% of the budget up to
+                    exactly on it (nothing left), red over, and red when spent with no budget at
+                    all. Income: more than budgeted is good news; income not budgeted stays blue */}
+                <div className={`h-full rounded-full ${income
+                    ? (over ? 'bg-green-500' : 'bg-blue-500')
+                    : over || budget <= 0 ? 'bg-red-500' : spent >= budget * 0.9 ? 'bg-yellow-400' : 'bg-green-500'}`}
+                    style={{ width: `${share * 100}%` }} />
+            </div>
+            <div className="flex justify-between text-xs mt-1 gap-3">
+                <span className="text-gray-300 font-mono">
+                    {!income && spent < 0 ? `${money(-spent)} refunded` : `${money(spent)} ${income ? 'received' : 'spent'}`}
+                </span>
+                {budget > 0 && (
+                    <span className={`font-mono ${over ? `${income ? 'text-green-400' : 'text-red-400'} font-bold` : 'text-gray-400'}`}>
+                        {income
+                            ? (over ? `${money(-left)} above budget` : `${money(left)} left`)
+                            : (over ? `${money(-left)} over` : `${money(left)} left`)}
+                    </span>
+                )}
+                {/* Spent with no budget at all: all of it is unplanned */}
+                {budget <= 0 && !income && spent > 0 && (
+                    <span className="font-mono text-red-400 font-bold">{money(spent)} unbudgeted</span>
+                )}
+            </div>
+        </div>
+    );
+};
+
 // --- Budget, by category: expenses (spent) or income (received) ---
 const BudgetBars = ({ rows, income, onOpen }: { rows: BudgetRow[]; income: boolean; onOpen: (row: BudgetRow) => void }) => {
     const [all, setAll] = useState(false);
@@ -170,53 +219,15 @@ const BudgetBars = ({ rows, income, onOpen }: { rows: BudgetRow[]; income: boole
     if (!rows.length) return <p className="text-sm text-gray-500">{income ? 'No income budgeted or received in this period.' : 'Nothing budgeted or spent in this period.'}</p>;
     return (
         <ul className="-mx-2 space-y-1">
-            {shown.map(row => {
-                const budget = Number(row.budget), spent = Number(row.spent);
-                const over = budget > 0 && spent > budget;
-                // Never below empty: refunds can outweigh spending (spent comes out negative),
-                // and a negative width is ignored by the browser, which then fills the bar
-                const share = Math.max(0, budget > 0 ? Math.min(spent / budget, 1) : spent > 0 ? 1 : 0);
-                const left = budget - spent;
-                return (
+            {shown.map(row => (
                     <li key={row.category}>
                         {/* The whole row opens the transactions behind its total */}
                         <button type="button" onClick={() => onOpen(row)} title={`See the transactions in ${row.category}`}
                             className="w-full text-left block rounded-lg px-2 py-2 hover:bg-gray-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
-                        <div className="flex justify-between text-sm gap-3">
-                            <span className="text-white truncate">{row.category}</span>
-                            <span className="text-gray-400 shrink-0">{budget > 0 ? `${money(budget)} budget` : 'Not budgeted'}</span>
-                        </div>
-                        <div className="h-2 bg-gray-800 rounded-full mt-1.5 overflow-hidden"
-                            role="meter" aria-valuemin={0} aria-valuemax={Math.max(budget, spent)} aria-valuenow={Math.max(spent, 0)}
-                            aria-label={`${row.category} ${income ? 'received' : 'spent'}`}>
-                            {/* Spending: green with room to spare, yellow from 90% of the budget up to
-                                exactly on it (nothing left), red over, and red when spent with no budget at
-                                all. Income: more than budgeted is good news; income not budgeted stays blue */}
-                            <div className={`h-full rounded-full ${income
-                                ? (over ? 'bg-green-500' : 'bg-blue-500')
-                                : over || budget <= 0 ? 'bg-red-500' : spent >= budget * 0.9 ? 'bg-yellow-400' : 'bg-green-500'}`}
-                                style={{ width: `${share * 100}%` }} />
-                        </div>
-                        <div className="flex justify-between text-xs mt-1 gap-3">
-                            <span className="text-gray-300 font-mono">
-                                {!income && spent < 0 ? `${money(-spent)} refunded` : `${money(spent)} ${income ? 'received' : 'spent'}`}
-                            </span>
-                            {budget > 0 && (
-                                <span className={`font-mono ${over ? `${income ? 'text-green-400' : 'text-red-400'} font-bold` : 'text-gray-400'}`}>
-                                    {income
-                                        ? (over ? `${money(-left)} above budget` : `${money(left)} left`)
-                                        : (over ? `${money(-left)} over` : `${money(left)} left`)}
-                                </span>
-                            )}
-                            {/* Spent with no budget at all: all of it is unplanned */}
-                            {budget <= 0 && !income && spent > 0 && (
-                                <span className="font-mono text-red-400 font-bold">{money(spent)} unbudgeted</span>
-                            )}
-                        </div>
+                            <BudgetLine name={row.category} budget={row.budget} spent={row.spent} income={income} />
                         </button>
                     </li>
-                );
-            })}
+            ))}
             {rows.length > 6 && (
                 <li><button onClick={() => setAll(!all)} className="text-xs font-bold text-blue-400 hover:text-blue-300">
                     {all ? 'Show fewer' : `Show all ${rows.length}`}
@@ -337,18 +348,8 @@ const CategoryTransactions = ({ row, income, period, onClose, onOpen }: {
     const total = shown.reduce((sum, tx) => sum + part(tx), 0);
     const words = wordsFor(period);
 
-    // Each subcategory's part of the total, spending (or income) shown positive
-    const sign = income ? 1 : -1;
-    const bySub = new Map<number, { name: string; amount: number }>();
-    for (const tx of list || []) {
-        for (const p of partsOf(tx, row.subcategory_ids)) {
-            const entry = bySub.get(p.id) ?? { name: p.name, amount: 0 };
-            entry.amount += sign * p.amount;
-            bySub.set(p.id, entry);
-        }
-    }
-    const subs = [...bySub.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amount - a.amount);
-    const largest = Math.max(...subs.map(sub => sub.amount), 0);
+    // Each subcategory with its own budget and spending (the server's, as Budget to Actual counts them)
+    const subs = row.subcategories ?? [];
 
     // Against the period before: by the same day while this one is under way, else the whole of it
     const spent = Number(row.spent);
@@ -381,20 +382,13 @@ const CategoryTransactions = ({ row, income, period, onClose, onOpen }: {
                     <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-white p-1"><XMarkIcon className="w-6 h-6" /></button>
                 </div>
                 <div className="overflow-y-auto flex-1">
-                    {/* What the total is made of: each subcategory, largest first; one picked narrows the list */}
+                    {/* Each sub-category against its own budget, as on the Budget box; one picked narrows the list */}
                     {subs.length > 1 && (
                         <div className="px-5 py-3 border-b border-gray-800 space-y-1">
                             {subs.map(sub => (
                                 <button key={sub.id} type="button" onClick={() => setOnly(only === sub.id ? null : sub.id)} aria-pressed={only === sub.id}
-                                    className={`w-full text-left rounded-md px-2 py-1.5 -mx-2 ${only === sub.id ? 'bg-blue-900/30' : 'hover:bg-gray-800/60'}`}>
-                                    <div className="flex justify-between gap-3 text-sm">
-                                        <span className={`truncate ${only === null || only === sub.id ? 'text-white' : 'text-gray-500'}`}>{sub.name}</span>
-                                        <span className="font-mono text-gray-300 shrink-0">{money(sub.amount)}</span>
-                                    </div>
-                                    <div className="h-1.5 bg-gray-800 rounded-full mt-1 overflow-hidden">
-                                        <div className={`h-full rounded-full ${only === null || only === sub.id ? 'bg-blue-500' : 'bg-gray-600'}`}
-                                            style={{ width: `${largest > 0 ? Math.max(0, sub.amount / largest) * 100 : 0}%` }} />
-                                    </div>
+                                    className={`w-full text-left rounded-lg px-2 py-2 -mx-2 block ${only === sub.id ? 'bg-blue-900/30 ring-1 ring-blue-700' : 'hover:bg-gray-800/60'}`}>
+                                    <BudgetLine name={sub.name} budget={sub.budget} spent={sub.spent} income={income} dim={only !== null && only !== sub.id} />
                                 </button>
                             ))}
                             {only !== null && (
@@ -434,7 +428,7 @@ const CategoryTransactions = ({ row, income, period, onClose, onOpen }: {
                 {shown.length > 0 && (
                     <div className="flex justify-between items-center px-5 py-3 border-t border-gray-800 text-sm">
                         <span className="text-xs uppercase tracking-wide text-gray-500 font-bold">
-                            {only === null ? 'Total' : bySub.get(only)?.name} · {shown.length} transaction{shown.length === 1 ? '' : 's'}
+                            {only === null ? 'Total' : subs.find(sub => sub.id === only)?.name} · {shown.length} transaction{shown.length === 1 ? '' : 's'}
                         </span>
                         <span className="font-mono font-bold text-white">{money(total, true)}</span>
                     </div>

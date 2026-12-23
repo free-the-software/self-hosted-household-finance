@@ -4179,9 +4179,11 @@ class DashboardTests(StorageTestCase):
         rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
         rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
         self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00'),
-                                                     'subcategory_ids': [self.food.id]}])
+                                                     'subcategory_ids': [self.food.id],
+                                                     'subcategories': [{'id': self.food.id, 'name': 'Groceries', 'budget': Decimal('300.00'), 'spent': Decimal('40.00')}]}])
         self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00'),
-                                                            'subcategory_ids': [self.pay.id]}],
+                                                            'subcategory_ids': [self.pay.id],
+                                                            'subcategories': [{'id': self.pay.id, 'name': 'Salary', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00')}]}],
                          'income received, less the split line filed under it')
         RecurringTransaction.objects.create(name='Rent', amount=Decimal('-1500'), account=self.card, frequency='MONTHLY', start_date=date(2026, 12, 20))
         RecurringTransaction.objects.create(name='Gym', amount=Decimal('-30'), account=self.card, frequency='WEEKLY', start_date=date(2026, 11, 30))

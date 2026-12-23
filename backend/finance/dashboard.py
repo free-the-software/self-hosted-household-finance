@@ -165,7 +165,8 @@ def budget_by_category(rows, kind='EXP', last=None):
     """
     Expense (EXP) or income (INC) categories this month: budget, and what
     was spent or received (`spent`, positive either way), biggest first,
-    with the subcategories behind each (`subcategory_ids`). Given `last`
+    with the subcategories behind each (`subcategory_ids`), and those with
+    a budget or spending, each with its own (`subcategories`). Given `last`
     (last_month_by_subcategory), also last month's by the same day and in
     all (`last_month_by_today`, `last_month_total`).
     """
@@ -175,12 +176,17 @@ def budget_by_category(rows, kind='EXP', last=None):
         if row['type'] != kind:
             continue
         group = groups.setdefault(row['category_name'], {
-            'category': row['category_name'], 'budget': ZERO, 'spent': ZERO, 'subcategory_ids': []})
+            'category': row['category_name'], 'budget': ZERO, 'spent': ZERO, 'subcategory_ids': [], 'subcategories': []})
         # Which subcategories make up the total, to list its transactions
         group['subcategory_ids'].append(row['id'])
         group['budget'] += row['budget']
         group['spent'] += sign * row['actual']
+        # Each one's own budget and spending, for the category's window
+        if row['budget'] or row['actual']:
+            group['subcategories'].append({'id': row['id'], 'name': row['name'], 'budget': row['budget'], 'spent': sign * row['actual']})
     found = [group for group in groups.values() if group['budget'] or group['spent']]
+    for group in found:
+        group['subcategories'].sort(key=lambda sub: (-max(sub['budget'], sub['spent']), sub['name']))
     if last is not None:
         for group in found:
             ids = group['subcategory_ids']
