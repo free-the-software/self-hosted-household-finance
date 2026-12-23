@@ -2244,6 +2244,21 @@ class SystemStatusTests(StorageTestCase):
         with mock.patch('finance.system.shutil.disk_usage', return_value=usage(100 * gb, 50 * gb, 50 * gb)):
             self.assertFalse(self.client.get('/api/system/status/').json()['disk']['low'])
 
+    def test_fresh_asks_github_again(self):
+        answers = iter(['v1.3.1', 'v1.4.0'])
+
+        def release(*args, **kwargs):
+            reply = mock.Mock(status_code=200)
+            tag = next(answers)
+            reply.json = lambda: {'tag_name': tag, 'html_url': '', 'body': ''}
+            reply.raise_for_status = lambda: None
+            return reply
+        with override_settings(UPDATE_CHECK_REPO='o/r', APP_VERSION='1.3.0'), mock.patch('finance.system.requests.get', side_effect=release):
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.3.1')
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.3.1', 'remembered')
+            self.assertEqual(self.client.get('/api/system/status/?fresh=1').json()['update']['latest'], '1.4.0')
+            self.assertEqual(self.client.get('/api/system/status/').json()['update']['latest'], '1.4.0', 'and remembered from then on')
+
     def test_no_check_until_a_repository_is_set(self):
         with mock.patch('finance.system.requests.get') as asked:
             update = self.client.get('/api/system/status/').json()['update']

@@ -14,7 +14,7 @@ to its default from .env or the app. They are remembered for a minute
 (every request checks the idle limit) and forgotten as soon as they're
 saved.
 
-Updates: once a day the latest release of UPDATE_CHECK_REPO is fetched from
+Updates: every six hours the latest release of UPDATE_CHECK_REPO is fetched from
 GitHub and compared with APP_VERSION. The app never updates itself, and has
 no control over Docker: an update is scripts/update.sh, run on the server.
 Either an admin runs it there (the app shows the command), or, where the
@@ -88,7 +88,7 @@ def forget_settings():
     """For tests: drop what's remembered."""
     cache.delete(SETTINGS_CACHE_KEY)
 UPDATE_CACHE_KEY = 'latest-release'
-CHECK_EVERY_SECONDS = 24 * 60 * 60
+CHECK_EVERY_SECONDS = 6 * 60 * 60
 RETRY_AFTER_SECONDS = 60 * 60            # after GitHub couldn't be reached
 
 
@@ -115,11 +115,14 @@ def version_tuple(text):
     return tuple(int(part or 0) for part in found.groups()) if found else None
 
 
-def latest_release():
-    """The newest release on GitHub, remembered for a day; None if unknown or switched off."""
+def latest_release(fresh=False):
+    """
+    The newest release on GitHub, remembered for six hours (or asked for
+    afresh: an admin opening the update window); None if unknown or off.
+    """
     if not settings.UPDATE_CHECK_REPO or not current()['update_checks']:
         return None
-    known = cache.get(UPDATE_CACHE_KEY)
+    known = None if fresh else cache.get(UPDATE_CACHE_KEY)
     if known is not None:
         return known or None
     try:
@@ -238,14 +241,14 @@ def request_update(user):
         raise UpdateRefused("The update couldn't be asked for: the app can't write to its update folder on the server.")
 
 
-def update_status():
+def update_status(fresh=False):
     running = settings.APP_VERSION
     status = {'enabled': bool(settings.UPDATE_CHECK_REPO) and current()['update_checks'],
               'repo': settings.UPDATE_CHECK_REPO, 'current': running, 'command': update_command(),
               'in_folder': bool(settings.INSTALL_DIR),
               # Whether the app can start the update itself (scripts/update-helper.sh)
               'helper': helper_installed(), 'run': update_run()}
-    release = latest_release()
+    release = latest_release(fresh)
     if release:
         mine, theirs = version_tuple(running), version_tuple(release['version'])
         status.update(latest=release['version'], url=release['url'], notes=release['notes'],
