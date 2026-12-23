@@ -74,14 +74,18 @@ def spending_pace(today):
 def budget_by_category(rows, kind='EXP'):
     """
     Expense (EXP) or income (INC) categories this month: budget, and what
-    was spent or received (`spent`, positive either way), biggest first.
+    was spent or received (`spent`, positive either way), biggest first,
+    with the subcategories behind each (`subcategory_ids`).
     """
     sign = -1 if kind == 'EXP' else 1
     groups = {}
     for row in rows:
         if row['type'] != kind:
             continue
-        group = groups.setdefault(row['category_name'], {'category': row['category_name'], 'budget': ZERO, 'spent': ZERO})
+        group = groups.setdefault(row['category_name'], {
+            'category': row['category_name'], 'budget': ZERO, 'spent': ZERO, 'subcategory_ids': []})
+        # Which subcategories make up the total, to list its transactions
+        group['subcategory_ids'].append(row['id'])
         group['budget'] += row['budget']
         group['spent'] += sign * row['actual']
     found = [group for group in groups.values() if group['budget'] or group['spent']]

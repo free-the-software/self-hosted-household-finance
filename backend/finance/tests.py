@@ -4123,14 +4123,29 @@ class DashboardTests(StorageTestCase):
         self.assertEqual(pace['last_month_total'], Decimal('100.00'))
         self.assertEqual(pace['spent'], Decimal('40.00'))
 
+    def test_a_category_lists_the_transactions_behind_its_total(self):
+        # What the Dashboard's budget rows open: several subcategories at once,
+        # each transaction with the part that counts toward them
+        from finance.models import Category, SubCategory
+        snacks = SubCategory.objects.create(name='Snacks', category=self.food.category)
+        Transaction.objects.create(account=self.card, fitid='SNACK', dtposted=date(2026, 12, 6), trnamt=Decimal('-7.00'),
+                                   name='SNACK', subcategory=snacks, status='C')
+        found = self.client.get(f'/api/transactions/?subcategory={self.food.id},{snacks.id}&year=2026&month=12').json()
+        self.assertEqual(sorted((tx['description'], str(tx['subcategory_amount'])) for tx in found),
+                         [('DEC-1', '-25.00'), ('REFUND', '5.00'), ('SNACK', '-7.00'), ('SPLIT', '-20.00')],
+                         'the split counts only its line here; the transfer and income are left out')
+        self.assertEqual(self.client.get('/api/transactions/?subcategory=1,junk').status_code, 400)
+
     def test_budget_by_category_and_upcoming_recurring(self):
         from finance.dashboard import budget_by_category, upcoming_recurring
         from finance.models import Budget, RecurringTransaction
         Budget.objects.create(subcategory=self.food, year=2026, month=12, amount=Decimal('300.00'))
         rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
         rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
-        self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00')}])
-        self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00')}],
+        self.assertEqual(budget_by_category(rows), [{'category': 'Food', 'budget': Decimal('300.00'), 'spent': Decimal('40.00'),
+                                                     'subcategory_ids': [self.food.id]}])
+        self.assertEqual(budget_by_category(rows, 'INC'), [{'category': 'Income', 'budget': Decimal('0.00'), 'spent': Decimal('2990.00'),
+                                                            'subcategory_ids': [self.pay.id]}],
                          'income received, less the split line filed under it')
         RecurringTransaction.objects.create(name='Rent', amount=Decimal('-1500'), account=self.card, frequency='MONTHLY', start_date=date(2026, 12, 20))
         RecurringTransaction.objects.create(name='Gym', amount=Decimal('-30'), account=self.card, frequency='WEEKLY', start_date=date(2026, 11, 30))

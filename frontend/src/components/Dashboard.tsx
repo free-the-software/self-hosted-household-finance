@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ArrowPathIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import api from '../api';
 
 // The Dashboard: this month at a glance (finance/dashboard.py, /api/dashboard/),
@@ -22,7 +22,7 @@ const AXIS_TEXT = '#9ca3af';
 const SURFACE = '#111827';
 
 interface Month { income: string; expenses: string; net: string; savings_rate: string | null; income_budget: string; expense_budget: string; }
-interface BudgetRow { category: string; budget: string; spent: string; }
+interface BudgetRow { category: string; budget: string; spent: string; subcategory_ids: number[]; }
 interface Spending { this_month: string[]; last_month: string[]; days_in_month: number; spent: string; last_month_by_today: string; last_month_total: string; }
 interface Recent { id: number; date: string; description: string; amount: string; subcategory_name?: string | null; account_name: string; splits?: unknown[]; linked_transaction?: number | null; }
 interface Upcoming { id: number; name: string; amount: string; date: string; account_name: string; subcategory_name: string | null; }
@@ -124,12 +124,12 @@ const SpendingChart = ({ spending }: { spending: Spending }) => {
 };
 
 // --- Budget, by category: expenses (spent) or income (received) ---
-const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) => {
+const BudgetBars = ({ rows, income, onOpen }: { rows: BudgetRow[]; income: boolean; onOpen: (row: BudgetRow) => void }) => {
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, 6);
     if (!rows.length) return <p className="text-sm text-gray-500">{income ? 'No income budgeted or received this month yet.' : 'Nothing budgeted or spent this month yet.'}</p>;
     return (
-        <ul className="space-y-4">
+        <ul className="-mx-2 space-y-1">
             {shown.map(row => {
                 const budget = Number(row.budget), spent = Number(row.spent);
                 const over = budget > 0 && spent > budget;
@@ -139,6 +139,9 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                 const left = budget - spent;
                 return (
                     <li key={row.category}>
+                        {/* The whole row opens the transactions behind its total */}
+                        <button type="button" onClick={() => onOpen(row)} title={`See the transactions in ${row.category}`}
+                            className="w-full text-left block rounded-lg px-2 py-2 hover:bg-gray-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
                         <div className="flex justify-between text-sm gap-3">
                             <span className="text-white truncate">{row.category}</span>
                             <span className="text-gray-400 shrink-0">{budget > 0 ? `${money(budget)} budget` : 'Not budgeted'}</span>
@@ -170,6 +173,7 @@ const BudgetBars = ({ rows, income }: { rows: BudgetRow[]; income: boolean }) =>
                                 <span className="font-mono text-red-400 font-bold">{money(spent)} unbudgeted</span>
                             )}
                         </div>
+                        </button>
                     </li>
                 );
             })}
@@ -253,12 +257,87 @@ const NetWorthCard = () => {
     );
 };
 
+// --- The transactions behind one category's total this month, as Budget to Actual
+// lists a sub-category's: a split transaction shows only the part filed here ---
+interface Listed extends Recent { subcategory_amount?: string | null; }
+const CategoryTransactions = ({ row, income, today, onClose, onOpen }: {
+    row: BudgetRow; income: boolean; today: string; onClose: () => void; onOpen: (tx: Listed) => void;
+}) => {
+    const [list, setList] = useState<Listed[] | null>(null);
+    const [error, setError] = useState('');
+    useEffect(() => {
+        const day = asDate(today);
+        api.get('/transactions/', { params: { subcategory: row.subcategory_ids.join(','), year: day.getFullYear(), month: day.getMonth() + 1 } })
+            .then(res => setList(res.data.results || res.data))
+            .catch(() => setError('The transactions could not be loaded.'));
+    }, [row, today]);
+    useEffect(() => {
+        const close = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', close);
+        return () => window.removeEventListener('keydown', close);
+    }, [onClose]);
+    const part = (tx: Listed) => Number(tx.subcategory_amount ?? tx.amount);
+    const total = (list || []).reduce((sum, tx) => sum + part(tx), 0);
+    const monthName = asDate(today).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return (
+        // A sheet from the bottom on a phone, a window in the middle on a computer
+        <div className="fixed inset-0 z-[60] bg-black/70 flex items-end md:items-center justify-center md:p-4" onClick={onClose}>
+            <div role="dialog" aria-modal="true" aria-label={`${row.category} transactions`} onClick={e => e.stopPropagation()}
+                className="bg-gray-900 border border-gray-800 w-full max-w-2xl rounded-t-2xl md:rounded-2xl shadow-2xl flex flex-col max-h-[85dvh] pb-[env(safe-area-inset-bottom)]">
+                <div className="flex justify-between items-start gap-3 p-5 border-b border-gray-800">
+                    <div>
+                        <h2 className="text-lg font-bold text-white">{row.category}</h2>
+                        <p className="text-xs text-gray-400 mt-1">{monthName} · {income ? 'received' : 'spent'} {money(Number(row.spent), true)}</p>
+                    </div>
+                    <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-white p-1"><XMarkIcon className="w-6 h-6" /></button>
+                </div>
+                <div className="overflow-y-auto flex-1">
+                    {error ? <p className="p-6 text-red-400" role="alert">{error}</p>
+                        : !list ? <p className="p-6 text-gray-500">Loading...</p>
+                        : !list.length ? <p className="p-6 text-gray-500">No transactions in {row.category} this month.</p> : (
+                        <ul className="divide-y divide-gray-800">
+                            {list.map(tx => {
+                                const whole = Number(tx.amount), share = part(tx);
+                                return (
+                                    <li key={tx.id}>
+                                        <button type="button" onClick={() => onOpen(tx)} title="Open this transaction"
+                                            className="w-full text-left flex items-center justify-between gap-3 px-5 py-3 hover:bg-gray-800/60">
+                                            <div className="min-w-0">
+                                                <p className="text-sm text-white truncate">{tx.description}</p>
+                                                <p className="text-xs text-gray-500 truncate">
+                                                    {shortDate(tx.date)} · {tx.subcategory_name || (tx.splits?.length ? 'Split' : '')}{tx.account_name ? ` · ${tx.account_name}` : ''}
+                                                </p>
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                                <p className={`text-sm font-mono ${share < 0 ? 'text-white' : 'text-green-400'}`}>{money(share, true)}</p>
+                                                {Math.abs(share - whole) > 0.005 && <p className="text-xs text-gray-500 font-mono">split, of {money(whole, true)}</p>}
+                                            </div>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </div>
+                {list && list.length > 0 && (
+                    <div className="flex justify-between items-center px-5 py-3 border-t border-gray-800 text-sm">
+                        <span className="text-xs uppercase tracking-wide text-gray-500 font-bold">Total · {list.length} transaction{list.length === 1 ? '' : 's'}</span>
+                        <span className="font-mono font-bold text-white">{money(total, true)}</span>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
 const Dashboard = () => {
     const navigate = useNavigate();
     const [data, setData] = useState<Overview | null>(null);
     const [error, setError] = useState('');
     // The Budget card shows expenses or income
     const [budgetKind, setBudgetKind] = useState<'EXP' | 'INC'>('EXP');
+    // The budget row whose transactions are open
+    const [opened, setOpened] = useState<BudgetRow | null>(null);
     const load = () => {
         setError('');
         api.get('/dashboard/').then(res => setData(res.data)).catch(() => setError('The dashboard could not be loaded.'));
@@ -312,7 +391,7 @@ const Dashboard = () => {
                                     <SeeAll to="/budget">Budget to Actual</SeeAll>
                                 </div>
                             }>
-                                <BudgetBars key={budgetKind} rows={data.budget[budgetKind] || []} income={budgetKind === 'INC'} />
+                                <BudgetBars key={budgetKind} rows={data.budget[budgetKind] || []} income={budgetKind === 'INC'} onOpen={setOpened} />
                             </Card>
                             <NetWorthCard />
                         </div>
@@ -371,6 +450,10 @@ const Dashboard = () => {
                         </div>
                     </div>
                 </>
+            )}
+            {opened && data && (
+                <CategoryTransactions row={opened} income={budgetKind === 'INC'} today={data.today}
+                    onClose={() => setOpened(null)} onOpen={openTransaction} />
             )}
         </div>
     );
