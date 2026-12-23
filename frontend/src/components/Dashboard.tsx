@@ -22,7 +22,7 @@ const AXIS_TEXT = '#9ca3af';
 const SURFACE = '#111827';
 
 interface Month { income: string; expenses: string; net: string; savings_rate: string | null; income_budget: string; expense_budget: string; }
-interface BudgetRow { category: string; budget: string; spent: string; subcategory_ids: number[]; }
+interface BudgetRow { category: string; budget: string; spent: string; subcategory_ids: number[]; last_month_by_today?: string; last_month_total?: string; }
 interface Spending { this_month: string[]; last_month: string[]; days_in_month: number; spent: string; last_month_by_today: string; last_month_total: string; }
 interface Recent { id: number; date: string; description: string; amount: string; subcategory_name?: string | null; account_name: string; splits?: unknown[]; linked_transaction?: number | null; }
 interface Upcoming { id: number; name: string; amount: string; date: string; account_name: string; subcategory_name: string | null; }
@@ -259,12 +259,24 @@ const NetWorthCard = () => {
 
 // --- The transactions behind one category's total this month, as Budget to Actual
 // lists a sub-category's: a split transaction shows only the part filed here ---
-interface Listed extends Recent { subcategory_amount?: string | null; }
+interface SplitLine { subcategory: number | null; subcategory_name?: string | null; amount: string; }
+interface Listed extends Omit<Recent, 'splits'> { subcategory?: number | null; subcategory_amount?: string | null; splits?: SplitLine[]; }
+// The parts of a transaction that count toward these subcategories: its split
+// lines filed there, or the whole amount for an unsplit one
+const partsOf = (tx: Listed, ids: number[]): { id: number; name: string; amount: number }[] =>
+    tx.splits?.length
+        ? tx.splits.filter(line => line.subcategory != null && ids.includes(line.subcategory))
+            .map(line => ({ id: line.subcategory!, name: line.subcategory_name || 'Uncategorized', amount: Number(line.amount) }))
+        : tx.subcategory != null && ids.includes(tx.subcategory)
+            ? [{ id: tx.subcategory, name: tx.subcategory_name || 'Uncategorized', amount: Number(tx.amount) }]
+            : [];
 const CategoryTransactions = ({ row, income, today, onClose, onOpen }: {
     row: BudgetRow; income: boolean; today: string; onClose: () => void; onOpen: (tx: Listed) => void;
 }) => {
     const [list, setList] = useState<Listed[] | null>(null);
     const [error, setError] = useState('');
+    // One subcategory picked from the breakdown, or all of them
+    const [only, setOnly] = useState<number | null>(null);
     useEffect(() => {
         const day = asDate(today);
         api.get('/transactions/', { params: { subcategory: row.subcategory_ids.join(','), year: day.getFullYear(), month: day.getMonth() + 1 } })
@@ -276,9 +288,36 @@ const CategoryTransactions = ({ row, income, today, onClose, onOpen }: {
         window.addEventListener('keydown', close);
         return () => window.removeEventListener('keydown', close);
     }, [onClose]);
-    const part = (tx: Listed) => Number(tx.subcategory_amount ?? tx.amount);
-    const total = (list || []).reduce((sum, tx) => sum + part(tx), 0);
-    const monthName = asDate(today).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const ids = only === null ? row.subcategory_ids : [only];
+    const part = (tx: Listed) => partsOf(tx, ids).reduce((sum, p) => sum + p.amount, 0);
+    const shown = (list || []).filter(tx => partsOf(tx, ids).length > 0);
+    const total = shown.reduce((sum, tx) => sum + part(tx), 0);
+    const day = asDate(today);
+    const monthName = day.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+    // Each subcategory's part of the total, spending (or income) shown positive
+    const sign = income ? 1 : -1;
+    const bySub = new Map<number, { name: string; amount: number }>();
+    for (const tx of list || []) {
+        for (const p of partsOf(tx, row.subcategory_ids)) {
+            const entry = bySub.get(p.id) ?? { name: p.name, amount: 0 };
+            entry.amount += sign * p.amount;
+            bySub.set(p.id, entry);
+        }
+    }
+    const subs = [...bySub.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amount - a.amount);
+    const largest = Math.max(...subs.map(sub => sub.amount), 0);
+
+    // Against last month by the same day: a fair comparison mid-month
+    const spent = Number(row.spent);
+    const lastByToday = row.last_month_by_today != null ? Number(row.last_month_by_today) : null;
+    const lastTotal = row.last_month_total != null ? Number(row.last_month_total) : null;
+    const lastDay = new Date(day.getFullYear(), day.getMonth(), 0);
+    const sameDay = new Date(lastDay.getFullYear(), lastDay.getMonth(), Math.min(day.getDate(), lastDay.getDate()));
+    const lastName = lastDay.toLocaleDateString('en-US', { month: 'long' });
+    const change = lastByToday === null ? 0 : spent - lastByToday;
+    // More spending is bad news; more income is good news
+    const worse = income ? change < 0 : change > 0;
     return (
         // A sheet from the bottom on a phone, a window in the middle on a computer
         <div className="fixed inset-0 z-[60] bg-black/70 flex items-end md:items-center justify-center md:p-4" onClick={onClose}>
@@ -287,16 +326,50 @@ const CategoryTransactions = ({ row, income, today, onClose, onOpen }: {
                 <div className="flex justify-between items-start gap-3 p-5 border-b border-gray-800">
                     <div>
                         <h2 className="text-lg font-bold text-white">{row.category}</h2>
-                        <p className="text-xs text-gray-400 mt-1">{monthName} · {income ? 'received' : 'spent'} {money(Number(row.spent), true)}</p>
+                        <p className="text-xs text-gray-400 mt-1">{monthName} · {income ? 'received' : 'spent'} {money(spent, true)}</p>
+                        {lastByToday !== null && (
+                            <p className="text-xs text-gray-400 mt-1">
+                                {money(lastByToday)} by {shortDate(iso(sameDay))} last month
+                                {Math.abs(change) >= 0.5 && (
+                                    <span className={`ml-1.5 font-bold ${worse ? 'text-red-400' : 'text-green-400'}`}>
+                                        {change > 0 ? '▲' : '▼'} {money(Math.abs(change))} {change > 0 ? 'more' : 'less'}
+                                    </span>
+                                )}
+                                {lastTotal !== null && <span className="text-gray-500"> · {money(lastTotal)} in all of {lastName}</span>}
+                            </p>
+                        )}
                     </div>
                     <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-white p-1"><XMarkIcon className="w-6 h-6" /></button>
                 </div>
                 <div className="overflow-y-auto flex-1">
+                    {/* What the total is made of: each subcategory, largest first; one picked narrows the list */}
+                    {subs.length > 1 && (
+                        <div className="px-5 py-3 border-b border-gray-800 space-y-1">
+                            {subs.map(sub => (
+                                <button key={sub.id} type="button" onClick={() => setOnly(only === sub.id ? null : sub.id)} aria-pressed={only === sub.id}
+                                    className={`w-full text-left rounded-md px-2 py-1.5 -mx-2 ${only === sub.id ? 'bg-blue-900/30' : 'hover:bg-gray-800/60'}`}>
+                                    <div className="flex justify-between gap-3 text-sm">
+                                        <span className={`truncate ${only === null || only === sub.id ? 'text-white' : 'text-gray-500'}`}>{sub.name}</span>
+                                        <span className="font-mono text-gray-300 shrink-0">{money(sub.amount)}</span>
+                                    </div>
+                                    <div className="h-1.5 bg-gray-800 rounded-full mt-1 overflow-hidden">
+                                        <div className={`h-full rounded-full ${only === null || only === sub.id ? 'bg-blue-500' : 'bg-gray-600'}`}
+                                            style={{ width: `${largest > 0 ? Math.max(0, sub.amount / largest) * 100 : 0}%` }} />
+                                    </div>
+                                </button>
+                            ))}
+                            {only !== null && (
+                                <button type="button" onClick={() => setOnly(null)} className="text-xs font-bold text-blue-400 hover:text-blue-300 pt-1">
+                                    Show all of {row.category}
+                                </button>
+                            )}
+                        </div>
+                    )}
                     {error ? <p className="p-6 text-red-400" role="alert">{error}</p>
                         : !list ? <p className="p-6 text-gray-500">Loading...</p>
-                        : !list.length ? <p className="p-6 text-gray-500">No transactions in {row.category} this month.</p> : (
+                        : !shown.length ? <p className="p-6 text-gray-500">No transactions in {row.category} this month.</p> : (
                         <ul className="divide-y divide-gray-800">
-                            {list.map(tx => {
+                            {shown.map(tx => {
                                 const whole = Number(tx.amount), share = part(tx);
                                 return (
                                     <li key={tx.id}>
@@ -319,9 +392,11 @@ const CategoryTransactions = ({ row, income, today, onClose, onOpen }: {
                         </ul>
                     )}
                 </div>
-                {list && list.length > 0 && (
+                {shown.length > 0 && (
                     <div className="flex justify-between items-center px-5 py-3 border-t border-gray-800 text-sm">
-                        <span className="text-xs uppercase tracking-wide text-gray-500 font-bold">Total · {list.length} transaction{list.length === 1 ? '' : 's'}</span>
+                        <span className="text-xs uppercase tracking-wide text-gray-500 font-bold">
+                            {only === null ? 'Total' : bySub.get(only)?.name} · {shown.length} transaction{shown.length === 1 ? '' : 's'}
+                        </span>
                         <span className="font-mono font-bold text-white">{money(total, true)}</span>
                     </div>
                 )}

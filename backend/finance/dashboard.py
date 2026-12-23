@@ -71,11 +71,40 @@ def spending_pace(today):
     }
 
 
-def budget_by_category(rows, kind='EXP'):
+def actual_by_subcategory(start, end):
+    """{subcategory id: signed total} for start..end inclusive, as Budget to Actual adds it up."""
+    totals = defaultdict(Decimal)
+    whole = Transaction.objects.filter(
+        dtposted__gte=start, dtposted__lte=end, subcategory__isnull=False, splits__isnull=True,
+    ).values('subcategory_id').annotate(total=Sum('trnamt'))
+    for row in whole:
+        totals[row['subcategory_id']] += row['total']
+    split = TransactionSplit.objects.filter(
+        transaction__dtposted__gte=start, transaction__dtposted__lte=end,
+    ).values('subcategory_id').annotate(total=Sum('amount'))
+    for row in split:
+        totals[row['subcategory_id']] += row['total']
+    return totals
+
+
+def last_month_by_subcategory(today):
+    """
+    Last month's actuals by subcategory: up to the same day of the month
+    (`by_today`, the fair comparison) and for the whole month (`total`).
+    """
+    last_end = _month_start(today) - timedelta(days=1)
+    last_start = _month_start(last_end)
+    same_day = last_start.replace(day=min(today.day, last_end.day))
+    return {'by_today': actual_by_subcategory(last_start, same_day), 'total': actual_by_subcategory(last_start, last_end)}
+
+
+def budget_by_category(rows, kind='EXP', last=None):
     """
     Expense (EXP) or income (INC) categories this month: budget, and what
     was spent or received (`spent`, positive either way), biggest first,
-    with the subcategories behind each (`subcategory_ids`).
+    with the subcategories behind each (`subcategory_ids`). Given `last`
+    (last_month_by_subcategory), also last month's by the same day and in
+    all (`last_month_by_today`, `last_month_total`).
     """
     sign = -1 if kind == 'EXP' else 1
     groups = {}
@@ -89,6 +118,11 @@ def budget_by_category(rows, kind='EXP'):
         group['budget'] += row['budget']
         group['spent'] += sign * row['actual']
     found = [group for group in groups.values() if group['budget'] or group['spent']]
+    if last is not None:
+        for group in found:
+            ids = group['subcategory_ids']
+            group['last_month_by_today'] = sign * sum((last['by_today'].get(i, ZERO) for i in ids), ZERO)
+            group['last_month_total'] = sign * sum((last['total'].get(i, ZERO) for i in ids), ZERO)
     return sorted(found, key=lambda group: (-max(group['budget'], group['spent']), group['category']))
 
 

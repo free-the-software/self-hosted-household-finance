@@ -1481,6 +1481,7 @@ def dashboard_overview(request):
     totals = month['summary']
     income, expenses = totals['income_actual'], -totals['expense_actual']
     recent = transactions_with_details().filter(dtposted__lte=today).order_by('-dtposted', '-id')[:6]
+    last = dashboard.last_month_by_subcategory(today)
     return Response({
         'today': today,
         'month': {
@@ -1489,7 +1490,7 @@ def dashboard_overview(request):
             'savings_rate': round((income - expenses) / income * 100, 1) if income > 0 else None,
             'income_budget': totals['income_budget'], 'expense_budget': totals['expense_budget'],
         },
-        'budget': {kind: dashboard.budget_by_category(month['rows'], kind) for kind in ('EXP', 'INC')},
+        'budget': {kind: dashboard.budget_by_category(month['rows'], kind, last) for kind in ('EXP', 'INC')},
         'spending': dashboard.spending_pace(today),
         'recent': TransactionSerializer(recent, many=True).data,
         'upcoming': dashboard.upcoming_recurring(today),

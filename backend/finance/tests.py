@@ -4123,6 +4123,17 @@ class DashboardTests(StorageTestCase):
         self.assertEqual(pace['last_month_total'], Decimal('100.00'))
         self.assertEqual(pace['spent'], Decimal('40.00'))
 
+    def test_budget_rows_carry_last_month(self):
+        from finance.dashboard import budget_by_category, last_month_by_subcategory
+        rows = self.client.get('/api/budgets/summary/?year=2026&month=12').json()['rows']
+        rows = [{**row, 'budget': Decimal(str(row['budget'])), 'actual': Decimal(str(row['actual']))} for row in rows]
+        food = budget_by_category(rows, 'EXP', last_month_by_subcategory(date(2026, 12, 5)))[0]
+        self.assertEqual(food['last_month_by_today'], Decimal('40.00'), 'November 1-5')
+        self.assertEqual(food['last_month_total'], Decimal('100.00'))
+        # The 31st compares with the last day of a 30-day month
+        food = budget_by_category(rows, 'EXP', last_month_by_subcategory(date(2026, 12, 31)))[0]
+        self.assertEqual(food['last_month_by_today'], Decimal('100.00'))
+
     def test_a_category_lists_the_transactions_behind_its_total(self):
         # What the Dashboard's budget rows open: several subcategories at once,
         # each transaction with the part that counts toward them
