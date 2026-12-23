@@ -9,8 +9,9 @@
 #
 # Writes .env with a random secret key and database password (unless one
 # already exists), creates the data folders, builds and starts the app,
-# and creates your first login ("admin", with a one-time password). Safe
-# to run again: an existing .env, data and logins are kept.
+# and creates your first login ("admin", with a one-time password). Last,
+# it offers updating from the app (scripts/update-helper.sh). Safe to run
+# again: an existing .env, data and logins are kept.
 #
 # If the repository has releases, it offers the latest one (the default):
 # ready-made images are downloaded instead of built, which takes minutes.
@@ -171,6 +172,25 @@ fi
 # you choose your own at the first sign-in. Nothing happens if a login exists.
 say "Your login"
 docker compose exec -T backend python manage.py first_admin
+
+# Optional: updating from the app (scripts/update-helper.sh). Offered when
+# someone is at the keyboard, systemd is here, and it isn't set up already;
+# setup carries on whatever happens, since updates also work by hand
+if [ -t 0 ] && [ "$(id -u)" != 0 ] && command -v systemctl >/dev/null 2>&1 \
+        && ! systemctl is-enabled --quiet save-more-money-update.path 2>/dev/null; then
+    echo
+    echo "Optional: updating from the app."
+    echo "  Admins can then update to a new release from Settings (after reading what's"
+    echo "  new and confirming): a small service on this server runs ./scripts/update.sh"
+    echo "  for them, as you, backup first. The app itself still has no control over"
+    echo "  Docker. It asks for your sudo password once. Set it up later, or remove it,"
+    echo "  with ./scripts/update-helper.sh install (or remove)."
+    read -rp "Allow updating from the app? [Y/n]: " HELPER
+    case "${HELPER:-y}" in
+        [Yy]*) ./scripts/update-helper.sh install \
+                   || echo "The update helper wasn't installed (above). The app works without it: updates are ./scripts/update.sh." ;;
+    esac
+fi
 
 say "Done. Open ${SITE_URL:-http://localhost:${APP_PORT:-8080}}"
 echo "Next: Settings → Accounts to add your accounts, then drop a bank file (.qfx, .ofx or .csv) in the Import Inbox."
