@@ -2244,6 +2244,13 @@ class SystemStatusTests(StorageTestCase):
         with mock.patch('finance.system.shutil.disk_usage', return_value=usage(100 * gb, 50 * gb, 50 * gb)):
             self.assertFalse(self.client.get('/api/system/status/').json()['disk']['low'])
 
+    def test_no_recorded_version_is_never_told_to_update(self):
+        release = mock.Mock(status_code=200, json=lambda: {'tag_name': 'v1.4.0', 'html_url': '', 'body': ''})
+        release.raise_for_status = lambda: None
+        with override_settings(UPDATE_CHECK_REPO='o/r', APP_VERSION=''), mock.patch('finance.system.requests.get', return_value=release):
+            update = self.client.get('/api/system/status/').json()['update']
+        self.assertEqual((update['latest'], update['newer'], update['version_known']), ('1.4.0', False, False))
+
     def test_fresh_asks_github_again(self):
         answers = iter(['v1.3.1', 'v1.4.0'])
 

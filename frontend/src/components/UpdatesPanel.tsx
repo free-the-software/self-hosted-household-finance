@@ -15,7 +15,7 @@ export interface SystemStatus {
     disk: { known: boolean; low: boolean; free_gb?: number; total_gb?: number; message?: string };
     update: null | {
         enabled: boolean; current: string; command: string; in_folder: boolean;
-        latest?: string; newer?: boolean; url?: string; notes?: string; helper?: boolean;
+        latest?: string; newer?: boolean; version_known?: boolean; url?: string; notes?: string; helper?: boolean;
     };
 }
 
@@ -51,6 +51,10 @@ const UpdatesPanel = () => {
                                 {update.helper ? "See what's new and update" : "See what's new"}
                             </button>
                         </div>
+                    ) : update.latest && update.version_known === false ? (
+                        <p className="text-sm text-gray-400">
+                            The latest release is {update.latest}. This copy's version isn't recorded (a development or hand-made build), so the app can't tell whether it has it.
+                        </p>
                     ) : update.latest ? (
                         <p className="text-sm text-gray-400">You're on the latest release ({update.latest}).</p>
                     ) : !update.enabled ? (

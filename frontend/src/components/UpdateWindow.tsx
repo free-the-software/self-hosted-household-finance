@@ -14,7 +14,7 @@ import CommandBox from './CommandBox';
 
 interface Run { state: 'requested' | 'unanswered' | 'running' | 'done' | 'failed'; started?: string; finished?: string; exit_code?: number; log: string; }
 interface Update {
-    current: string; command: string; latest?: string; newer?: boolean; url?: string; notes?: string;
+    current: string; command: string; latest?: string; newer?: boolean; version_known?: boolean; url?: string; notes?: string;
     helper?: boolean; run?: Run | null;
 }
 type Stage = 'notes' | 'confirm' | 'following';
@@ -100,14 +100,13 @@ const UpdateWindow = ({ onClose }: { onClose: () => void }) => {
 
                     {update && stage === 'notes' && (<>
                         {update.newer ? (<>
-                            {!from && (
-                                <p className="text-xs text-amber-300">This copy's version isn't recorded, so the app can't tell whether it already has {update.latest}.</p>
-                            )}
                             {update.notes
                                 ? <div className="text-gray-300 whitespace-pre-line text-xs bg-black/30 border border-gray-800 rounded-lg p-3 max-h-80 overflow-y-auto">{update.notes}</div>
                                 : <p className="text-gray-400">This release has no notes.</p>}
                             {update.url && <a href={update.url} target="_blank" rel="noreferrer" className="text-xs text-blue-400 underline">The release on GitHub</a>}
-                        </>) : <p className="text-gray-400">You're on the latest release{update.latest ? ` (${update.latest})` : ''}.</p>}
+                        </>) : update.latest && update.version_known === false
+                            ? <p className="text-gray-400">The latest release is {update.latest}. This copy's version isn't recorded, so the app can't tell whether it has it.</p>
+                            : <p className="text-gray-400">You're on the latest release{update.latest ? ` (${update.latest})` : ''}.</p>}
                         {update.newer && !update.helper && (
                             <div className="space-y-2">
                                 <p className="text-xs font-bold text-gray-400 uppercase">To update, run this on the server</p>

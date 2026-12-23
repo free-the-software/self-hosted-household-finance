@@ -252,5 +252,7 @@ def update_status(fresh=False):
     if release:
         mine, theirs = version_tuple(running), version_tuple(release['version'])
         status.update(latest=release['version'], url=release['url'], notes=release['notes'],
-                      newer=bool(theirs and (mine is None or theirs > mine)))
+                      # Without a recorded version (a development copy, or one built by hand)
+                      # there's nothing to compare with: never claimed to be newer
+                      version_known=mine is not None, newer=bool(theirs and mine and theirs > mine))
     return status
