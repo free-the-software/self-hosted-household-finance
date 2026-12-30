@@ -1,6 +1,6 @@
 # 🏦 Save More Money
 
-**If you are finding this tool useful, but want to see additional features added, use Issues to let me know!**
+**If you find this tool useful, but want to see additional features added, use Issues to let me know!**
 
 **Self-hosted household finance.** Keep track of your household's money on a computer you control.
 
