@@ -1,5 +1,7 @@
 # 🏦 Save More Money
 
+**If you are finding this tool useful, but want to see additional features added, use Issues to let me know!**
+
 **Self-hosted household finance.** Keep track of your household's money on a computer you control.
 
 Download statements from your banks (QFX, OFX or CSV) and drop them in. The app reads them, names and categorises each transaction using rules you set, and holds them for you to review before they go into your ledger. From there it shows where your money goes, compares your budget with what you actually spent (by month and for the year), helps you plan next year's budget, forecasts each account's balance from your regular bills and income and warns you before one would go below zero, and tracks your net worth, including the equity in a home or car against its loan. Several people can share one ledger, each with their own login.
