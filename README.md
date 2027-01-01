@@ -4,21 +4,21 @@
 [![Tests](https://github.com/free-the-software/self-hosted-household-finance/actions/workflows/tests.yml/badge.svg)](https://github.com/free-the-software/self-hosted-household-finance/actions/workflows/tests.yml)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-**Your household's books, on your own computer.** Import your bank statements, budget, forecast, and watch your net worth, without giving anyone your bank logins.
+**Your household's books, on your own computer.** Import your bank data, budget, forecast, and watch your net worth, without giving anyone your bank logins.
 
 ![The Dashboard: income, spending, budget by category, net worth and recent transactions](docs/images/dashboard.png)
 
-* 🔒 **Private by design.** No bank connection and no cloud. Your data stays on your server, and the only thing the app asks the internet is whether a new version is out (which you can switch off).
+* 🔒 **Private by design.** No bank connection and no cloud. Your data stays on your server, and the only thing the app asks the internet is whether a new version exists (which you can switch off).
 * 📊 **Real reports.** An Income Statement and a Cash Flow Statement for any dates, Budget to Actual by month or year, and balances checked against your bank's own figures.
 * ✅ **Nothing goes in without you.** Every import waits for your review, with duplicates flagged and matches suggested.
-* 📱 **Works on your phone.** Add it to your home screen like an app; no app store needed ([see it](docs/screenshots.md#on-your-phone)).
+* 📱 **Works on your phone.** Add it to your home screen like an app; no app store needed ([see it](docs/images/phone.png)).
 * 💸 **Free and open source.** No subscription, no ads, no account to create.
 
 ## Is it for you?
 
-**It is, if** you want the kind of tracking a desktop finance program like Quicken gives, on software you own and run yourself.
+**It is, if** you want a desktop finance program like Quicken, on software you own and host yourself.
 
-**It isn't (yet), if** you want your bank transactions to appear by themselves. You download statement files from each bank's website (QFX, OFX or CSV) and drop them in; the app does the rest. You'll also need a computer or home server that can run Docker.
+**It isn't (yet), if** you want to import your bank transactions automatically through a bank connection service such as Plaid. For now, you download your transactions from each bank's website (QFX, OFX or CSV) and upload them to the app. You'll also need a computer or home server that can run Docker.
 
 ## ✨ What it does
 
