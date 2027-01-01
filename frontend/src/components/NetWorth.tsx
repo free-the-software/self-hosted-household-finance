@@ -37,13 +37,16 @@ const SERIES = '#3987e5';
 const GRID = '#374151';
 const AXIS_TEXT = '#9ca3af';
 
+// Rounded to the cent first: every amount is in cents, and a sum of them can
+// land a hair under a half (13627.4999...), which would round the wrong way
 const money = (value: number, cents = false) =>
-    value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+    (Math.round(value * 100) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
 const compact = (value: number) =>
     value.toLocaleString('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
 const asDate = (iso: string) => new Date(iso + 'T00:00:00');
 const monthLabel = (iso: string) => asDate(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 const dayLabel = (iso: string) => asDate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const isMonthEnd = (iso: string) => { const next = asDate(iso); next.setDate(next.getDate() + 1); return next.getDate() === 1; };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // The ranges offered; each gives the first day to show (null = all history)
@@ -167,8 +170,15 @@ const NetWorth = () => {
     const first = points[0];
     const latest = points[points.length - 1];
     const daily = points.length > 1 && (asDate(latest.date).getTime() - asDate(first.date).getTime()) / 86400000 <= 92;
-    const chartData = points.map(p => ({
-        label: daily ? dayLabel(p.date) : monthLabel(p.date), net: Number(p.net_worth), assets: Number(p.assets), debts: Number(p.liabilities),
+    const sameMonth = (a?: Point, b?: Point) => !!a && !!b && a.date.slice(0, 7) === b.date.slice(0, 7);
+    const chartData = points.map((p, i) => ({
+        // By month, a month end is named by its month; the range's first and
+        // last days (often mid-month) by their day, in the tooltip and table.
+        // On the axis each month is named once: a point whose month the next
+        // point also falls in (the range's first day) goes unlabelled there.
+        label: daily || !isMonthEnd(p.date) ? dayLabel(p.date) : monthLabel(p.date),
+        tick: daily ? dayLabel(p.date) : sameMonth(p, points[i + 1]) ? '' : monthLabel(p.date),
+        net: Number(p.net_worth), assets: Number(p.assets), debts: Number(p.liabilities),
     }));
     const change = latest && first ? Number(latest.net_worth) - Number(first.net_worth) : 0;
     const endsToday = latest && latest.date === iso(new Date());
@@ -216,20 +226,20 @@ const NetWorth = () => {
             {/* --- Headline --- */}
             {latest ? (
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div className="md:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                        <p className="text-xs font-bold text-gray-400 uppercase">Net worth {endsToday ? 'today' : `on ${dayLabel(latest.date)}`}</p>
-                        <p className="text-4xl font-bold text-white font-mono mt-1">{money(Number(latest.net_worth))}</p>
-                        <p className="text-sm text-gray-400 mt-2">
+                    <div className="md:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Net worth {endsToday ? 'today' : `on ${dayLabel(latest.date)}`}</p>
+                        <p className="text-2xl font-bold text-white font-mono mt-1">{money(Number(latest.net_worth))}</p>
+                        <p className="text-xs text-gray-500 mt-1">
                             <span className={change >= 0 ? 'text-green-400' : 'text-red-400'}>{change >= 0 ? '▲' : '▼'} {money(Math.abs(change))}</span>
                             {' '}since {first ? dayLabel(first.date) : ''}
                         </p>
                     </div>
-                    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                        <p className="text-xs font-bold text-gray-400 uppercase">Assets</p>
+                    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Assets</p>
                         <p className="text-2xl font-bold text-white font-mono mt-1">{money(Number(latest.assets))}</p>
                     </div>
-                    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                        <p className="text-xs font-bold text-gray-400 uppercase">Liabilities</p>
+                    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
+                        <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Liabilities</p>
                         <p className="text-2xl font-bold text-white font-mono mt-1">{money(Math.abs(Number(latest.liabilities)))}</p>
                     </div>
                 </div>
@@ -282,7 +292,7 @@ const NetWorth = () => {
                             <ResponsiveContainer width="100%" height="100%">
                                 <LineChart data={chartData} margin={{ top: 8, right: 16, bottom: 0, left: 8 }}>
                                     <CartesianGrid stroke={GRID} strokeDasharray="2 4" vertical={false} />
-                                    <XAxis dataKey="label" tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={24} />
+                                    <XAxis dataKey="tick" tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={24} />
                                     <YAxis tickFormatter={compact} tick={{ fill: AXIS_TEXT, fontSize: 11 }} tickLine={false} axisLine={false} width={64} />
                                     <ReferenceLine y={0} stroke="#6b7280" />
                                     <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#6b7280', strokeWidth: 1 }} />
