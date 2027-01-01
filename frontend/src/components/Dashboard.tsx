@@ -95,7 +95,7 @@ const SeeAll = ({ to, children }: { to: string; children: ReactNode }) => (
 );
 
 const Tile = ({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: 'good' | 'bad' }) => (
-    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 flex flex-col items-center justify-center text-center">
         <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</p>
         <p className={`text-2xl font-bold font-mono mt-1 ${tone === 'good' ? 'text-green-400' : tone === 'bad' ? 'text-red-400' : 'text-white'}`}>{value}</p>
         {note && <p className="text-xs text-gray-500 mt-1">{note}</p>}
