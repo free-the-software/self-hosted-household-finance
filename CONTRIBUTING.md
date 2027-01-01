@@ -70,9 +70,9 @@ That runs `.github/workflows/release.yml`: the checks again, then the backend, f
 * **No real data anywhere:** no real names, account numbers, amounts or receipts in code, tests, screenshots or issues. Make up examples.
 * **Nothing secret in git:** no `.env` files, keys or backups.
 
-## Licence
+## License
 
-The project is under the [AGPL-3.0-or-later](LICENSE). By sending a pull request, you agree that your contribution is shared under the same licence.
+The project is under the [AGPL-3.0-or-later](LICENSE). By sending a pull request, you agree that your contribution is shared under the same license.
 
 New source files start with the same short notice as the others:
 
@@ -83,3 +83,21 @@ New source files start with the same short notice as the others:
 ```
 
 If your change is substantial, add your own line: `# Copyright (C) <year> <your name>`.
+
+## Running a changed version for others
+
+The license asks that people using a changed version over a network can get its source code. The menu's **Source code** link offers it: if you run a changed version for others, set `SOURCE_URL` when building the frontend (for example `SOURCE_URL=https://example.com/your-fork docker compose build frontend`) so the link points at your changes.
+
+The notice for the top of the program:
+
+```
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+```

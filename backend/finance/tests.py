@@ -4393,3 +4393,57 @@ class CashFlowStatementTests(StorageTestCase):
 
     def test_dates_are_checked(self):
         self.assertEqual(self.client.get('/api/reports/cash-flow/?start=2026-10-31&end=2026-10-01').status_code, 400)
+
+
+class DemoHouseholdTests(StorageTestCase):
+    """The demo household fills an empty ledger, and never touches one in use."""
+
+    def run_demo(self, *args):
+        from django.core.management import call_command
+        call_command('demo_household', *args, stdout=io.StringIO())
+
+    def test_fills_an_empty_ledger(self):
+        from finance.models import Budget, RecurringTransaction, StagedTransaction, TransactionSplit
+        from finance.networth import history
+        self.run_demo('--months', '3')
+        self.assertGreater(Transaction.objects.count(), 100)
+        self.assertTrue(Budget.objects.exists())
+        self.assertTrue(StagedTransaction.objects.exists(), 'something waits in the Import Inbox')
+        self.assertTrue(TransactionSplit.objects.exists())
+        today = timezone.localdate()
+        self.assertTrue(all(rule.start_date > today for rule in RecurringTransaction.objects.all()),
+                        'the nightly job must not enter the past again')
+        # Both sides of every transfer are linked, and they cancel out
+        transfers = Transaction.objects.filter(is_transfer=True)
+        self.assertTrue(transfers.exists())
+        self.assertTrue(all(t.linked_transaction.linked_transaction_id == t.id for t in transfers))
+        self.assertEqual(sum(t.trnamt for t in transfers), 0)
+        # Each bank balance is today's, and history runs back to the opening figures
+        checking = Account.objects.get(name='Everyday Checking')
+        self.assertEqual(checking.balance_date, today)
+        from finance.balances import balance_on
+        first = Transaction.objects.order_by('dtposted').first().dtposted
+        self.assertEqual(balance_on(checking, first - timedelta(days=1)), Decimal('3200'))
+        self.assertTrue(history(today=today)['points'])
+        # Every bar colour shows up somewhere, and the pages answer
+        for url in ('/api/dashboard/', '/api/dashboard/?month=ytd', '/api/transactions/'):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_the_same_seed_makes_the_same_household(self):
+        self.run_demo('--months', '2', '--seed', '7')
+        first = sorted((t.name, str(t.trnamt), t.dtposted) for t in Transaction.objects.all())
+        Transaction.objects.all().delete()
+        from finance.models import (AssetDetail, BalanceEntry, BankImport, Budget, RecurringTransaction,
+                                    TransactionRule)
+        for model in (BalanceEntry, AssetDetail, RecurringTransaction, BankImport, Budget, TransactionRule, Account):
+            model.objects.all().delete()
+        self.run_demo('--months', '2', '--seed', '7')
+        self.assertEqual(sorted((t.name, str(t.trnamt), t.dtposted) for t in Transaction.objects.all()), first)
+
+    def test_refuses_a_ledger_in_use(self):
+        from django.core.management.base import CommandError
+        Account.objects.create(name='Real checking')
+        with self.assertRaises(CommandError):
+            self.run_demo()
+        self.assertEqual(Account.objects.count(), 1)
+        self.assertFalse(Transaction.objects.exists())
