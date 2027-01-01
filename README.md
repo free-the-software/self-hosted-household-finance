@@ -16,22 +16,22 @@
 
 ## Is it for you?
 
-**It is, if** you want a desktop finance program like Quicken, on software you own and host yourself.
+**It is, if** you want a personal finance app like Monarch or Quicken, on software you own and host yourself.
 
 **It isn't (yet), if** you want to import your bank transactions automatically through a bank connection service such as Plaid. For now, you download your transactions from each bank's website (QFX, OFX or CSV) and upload them to the app. You'll also need a computer or home server that can run Docker.
 
 ## ✨ What it does
 
-* **Imports from any bank.** QFX and OFX files (which carry the account number and balance), or CSV from most banks, recognized by its column headings. Drop files into the Import Inbox or a watched folder. [How importing works →](docs/how-it-works.md)
+* **Imports from almost any bank.** QFX, OFX, or CSV files from most banks. Drop files into the Import Inbox or a watched folder. [How importing works →](docs/how-it-works.md)
 * **Rules that tidy up as you go.** Rename messy bank descriptions and file transactions in categories automatically, by description, amount, account or memo.
-* **Categories, splits and transfers.** A full starter set of categories you can change freely, one transaction split across several categories, and both sides of a transfer linked.
+* **Categories, splits and transfers.** A full starter set of categories you can change freely; split one transaction across several categories and link transactions between accounts.
 * **Balances you can trust.** Each account shows whether its balance is **bank verified** (from the bank's own figure) or **calculated** from its transactions.
 * **Reports.** An Income Statement and a Cash Flow Statement for any dates, each as a flow diagram, bars or a table, by category and sub-category.
 * **Budgets.** Budget to Actual by month and for the year, with green, yellow and red bars as you approach or pass each budget, and a plan for next year built from what you actually spent.
-* **Forecasts.** Each account's balance projected from your regular bills and income, with a warning before one would go below zero.
+* **Forecasts.** Each account's balance projected from your regular bills and income, with a warning if an account balance is projected to drop below zero.
 * **Dashboard.** Any month or year to date at a glance: income, expenses, savings rate, budget by category, spending against last month, net worth, and bills coming up. Click a category to see the transactions behind it.
 * **Net worth, loans and equity.** Assets and liabilities over time, loans and their payment history, and the equity in a home or car against its loan.
-* **Several users, one ledger.** Each person has their own login; optional single sign-on through Authentik.
+* **Several users, one ledger.** Each person has their own login; optional single sign-on (OpenID Connect), currently set up for Authentik.
 * **Backups built in.** Encrypted, scheduled, and easy to copy to a second computer. [Backups →](docs/backups.md)
 * **Receipt reading (optional, beta).** Drop in photos of receipts; the app reads the store, date and total on your own computer and suggests the transaction each belongs to. [The receipt reader →](docs/receipt-reader.md)
 
