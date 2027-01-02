@@ -272,7 +272,7 @@ const ParkedAccountsBanner = ({ onResolved }: ParkedAccountsBannerProps) => {
                                         <>
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-400 mb-1">Credit Limit</label>
-                                                <input type="number" value={newAccount.credit_limit} onChange={(e) => setNewAccount({...newAccount, credit_limit: e.target.value})} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 text-sm" />
+                                                <input type="number" value={newAccount.credit_limit} onChange={(e) => setNewAccount({...newAccount, credit_limit: e.target.value})} className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 text-sm text-right font-mono" />
                                             </div>
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-400 mb-1">Due Day</label>

@@ -339,7 +339,7 @@ const BudgetView = () => {
                         <input 
                             type="number"
                             autoFocus
-                            className="w-full bg-gray-800 border border-gray-700 text-white text-lg font-mono rounded-lg p-2.5 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                            className="w-full bg-gray-800 border border-gray-700 text-white text-lg font-mono text-right rounded-lg p-2.5 focus:ring-blue-500 focus:border-blue-500 outline-none"
                             value={editAmount}
                             min="0"
                             {...positiveOnly}

@@ -102,7 +102,7 @@ const LoanPaymentForm = ({ holding, onClose, onSaved }: { holding: Holding; onCl
                         </div>
                         <div>
                             <label htmlFor="p-extra" className="block text-xs font-bold text-gray-400 uppercase mb-1">Extra principal</label>
-                            <input id="p-extra" inputMode="decimal" placeholder="0.00" value={extra} onChange={e => setExtra(e.target.value)} className={input} />
+                            <input id="p-extra" inputMode="decimal" placeholder="0.00" value={extra} onChange={e => setExtra(e.target.value)} className={`${input} text-right font-mono`} />
                         </div>
                     </div>
 
