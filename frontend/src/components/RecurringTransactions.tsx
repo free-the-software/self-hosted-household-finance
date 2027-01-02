@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ChevronUpIcon, ChevronDownIcon, ArrowsUpDownIcon } from '@heroicons/react/24/outline'; // Added Icons
 import { apiFetch } from '../api';
 import { notify } from './Dialogs';
+import AmountInput from './AmountInput';
 
 // --- TYPES ---
 interface SubCategory {
@@ -123,6 +124,10 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
 
     const handleSave = async () => {
         // Basic Validation
+        if (currentTxn.amount !== undefined && Number.isNaN(Number(currentTxn.amount))) {
+            notify("Can't work out the amount: check the sum.");
+            return;
+        }
         if (!currentTxn.name || !currentTxn.amount || !currentTxn.account) {
             notify("Please fill in Name, Amount, and Account.");
             return;
@@ -346,12 +351,12 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Amount</label>
-                                            <input
-                                                type="number"
-                                                step="0.01"
-                                                value={currentTxn.amount || ''}
-                                                onChange={(e) => setCurrentTxn({...currentTxn, amount: parseFloat(e.target.value)})}
-                                                className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 focus:ring-2 focus:ring-blue-600 outline-none"
+                                            <AmountInput
+                                                value={Number(currentTxn.amount ?? 0)}
+                                                blankZero
+                                                onChange={amount => setCurrentTxn(current => ({...current, amount}))}
+                                                className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 focus:ring-2 focus:ring-blue-600 outline-none text-right font-mono"
+                                                placeholder="0.00"
                                             />
                                         </div>
                                     </div>

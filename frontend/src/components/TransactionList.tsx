@@ -15,7 +15,7 @@ import { useTour } from './Tour';
 import CategoryAllocation, { splitRemaining as splitRemainingOf, isSplitValid as splitAddsUp } from './CategoryAllocation';
 import { askConfirm, notify } from './Dialogs';
 import RuleWizard from './RuleWizard';
-import { NO_SPINNERS } from './inputStyles';
+import AmountInput from './AmountInput';
 
 // --- INTERFACES ---
 interface SubCategory { id: number; name: string; }
@@ -245,6 +245,8 @@ const TransactionList = () => {
     // --- SAVE / DELETE LOGIC ---
     const handleSave = async () => {
         if (!formData.account) { notify("Please select an Account."); return; }
+        if (!Number.isFinite(Number(formData.amount))) { notify("The amount can't be worked out: check the sum in it."); return; }
+        if (isSplitMode && splitRows.some(row => !Number.isFinite(Number(row.amount)))) { notify("A split amount can't be worked out: check the sum in it."); return; }
         if (isSplitMode && !isSplitValid) { notify(`Split total does not match transaction amount! Remaining: ${formatCurrency(splitRemaining)}`); return; }
         const url = editingTx ? `/transactions/${editingTx.id}/` : `/transactions/`;
         const txnPayload = { ...formData, is_manual: editingTx ? undefined : true, splits: isSplitMode ? splitRows : [] };
@@ -348,8 +350,12 @@ const TransactionList = () => {
                         </button>
                         <div>
                             <label htmlFor="txAmount" className="block text-xs font-bold text-gray-500 uppercase mb-1">Amount</label>
-                            <input id="txAmount" type="number" step="0.01" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: Number.parseFloat(e.target.value) })} className={`w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 ${NO_SPINNERS}`} />
-                            {Number(formData.amount) !== 0 && Number.isFinite(Number(formData.amount)) && (
+                            <AmountInput id="txAmount" value={Number(formData.amount)} blankZero
+                                onChange={amount => setFormData(current => ({ ...current, amount }))}
+                                className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 text-right font-mono" placeholder="0.00" />
+                            {Number.isNaN(Number(formData.amount)) ? (
+                                <p className="text-xs text-red-400 mt-1">Can't work that out</p>
+                            ) : Number(formData.amount) !== 0 && (
                                 <p className="text-xs text-gray-500 mt-1">{Number(formData.amount) < 0 ? 'Money out' : 'Money in'}</p>
                             )}
                         </div>

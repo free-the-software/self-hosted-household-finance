@@ -827,7 +827,7 @@ const Settings = () => {
                                                 <>
                                                     <div className="md:col-span-4">
                                                         <label className={labelClass}>Credit Limit</label>
-                                                        <input type="number" value={editItem.credit_limit || ''} onChange={e => setEditItem({...editItem, credit_limit: e.target.value})} className={inputClass} />
+                                                        <input type="number" value={editItem.credit_limit || ''} onChange={e => setEditItem({...editItem, credit_limit: e.target.value})} className={`${inputClass} text-right font-mono`} />
                                                     </div>
                                                     <div className="md:col-span-4">
                                                         <label className={labelClass}>Due Day</label>

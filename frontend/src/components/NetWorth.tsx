@@ -365,7 +365,7 @@ const NetWorth = () => {
                                         <input type="date" aria-label="As of" value={newValue.date} onChange={e => setNewValue({ ...newValue, date: e.target.value })} className="bg-gray-800 border border-gray-700 rounded-lg text-white p-1.5 text-sm" />
                                         <span className="text-xs text-gray-400">{ENTRY_LABELS[newValue.mode]}</span>
                                         <input inputMode="decimal" aria-label={ENTRY_LABELS[newValue.mode]} placeholder="Amount" value={newValue.amount}
-                                            onChange={e => setNewValue({ ...newValue, amount: e.target.value })} className="bg-gray-800 border border-gray-700 rounded-lg text-white p-1.5 text-sm w-36" />
+                                            onChange={e => setNewValue({ ...newValue, amount: e.target.value })} className="bg-gray-800 border border-gray-700 rounded-lg text-white p-1.5 text-sm w-36 text-right font-mono" />
                                         {newValue.mode === 'escrow-payment' && (
                                             <select aria-label="Paid for" value={newValue.kind} onChange={e => setNewValue({ ...newValue, kind: e.target.value })} className="bg-gray-800 border border-gray-700 rounded-lg text-white p-1.5 text-sm">
                                                 <option value="property_tax">Property tax</option>

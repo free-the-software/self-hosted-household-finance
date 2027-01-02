@@ -374,7 +374,7 @@ const ReceiptInbox = () => {
                                                     step="0.01"
                                                     value={editTax} 
                                                     onChange={(e) => setEditTax(e.target.value)} 
-                                                    className="bg-transparent text-white w-20 p-2 outline-none font-mono" 
+                                                    className="bg-transparent text-white w-20 p-2 outline-none font-mono text-right" 
                                                 />
                                             </div>
                                         </div>
@@ -387,7 +387,7 @@ const ReceiptInbox = () => {
                                                     step="0.01"
                                                     value={editTotal} 
                                                     onChange={(e) => setEditTotal(e.target.value)} 
-                                                    className="bg-transparent text-white text-lg font-bold w-28 p-1.5 outline-none font-mono" 
+                                                    className="bg-transparent text-white text-lg font-bold w-28 p-1.5 outline-none font-mono text-right" 
                                                 />
                                             </div>
                                         </div>

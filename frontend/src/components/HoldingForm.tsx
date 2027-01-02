@@ -201,7 +201,7 @@ const HoldingForm = ({ kind, holding, assets, onClose, onSaved }: Props) => {
                     inputMode={NUMERIC.includes(field.type) ? 'decimal' : undefined}
                     value={details[field.name]}
                     onChange={e => setDetails({ ...details, [field.name]: e.target.value })}
-                    className={input}
+                    className={field.type === 'money' ? `${input} text-right font-mono` : input}
                 />
             )}
             {errors[field.name] ? <p className="text-xs text-red-400 mt-1">{errors[field.name]}</p>
@@ -245,14 +245,14 @@ const HoldingForm = ({ kind, holding, assets, onClose, onSaved }: Props) => {
                                     so extra principal shows exactly. Leave empty to start from the amount borrowed on the start date.
                                 </p>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                    <input inputMode="decimal" aria-label="Balance owed" placeholder="Balance owed" value={start.balance} onChange={e => setStart({ ...start, balance: e.target.value })} className={input} />
+                                    <input inputMode="decimal" aria-label="Balance owed" placeholder="Balance owed" value={start.balance} onChange={e => setStart({ ...start, balance: e.target.value })} className={`${input} text-right font-mono`} />
                                     <input type="date" aria-label="As of" value={start.date} onChange={e => setStart({ ...start, date: e.target.value })} className={input} />
                                 </div>
                             </>}
                             {details.escrow_mode === 'ACCOUNT' && (
                                 <div>
                                     <label htmlFor="f-escrow-start" className="block text-xs font-bold text-gray-400 uppercase mb-1">Escrow balance {holding ? 'today' : 'on that date'}</label>
-                                    <input id="f-escrow-start" inputMode="decimal" placeholder="0.00" value={start.escrow} onChange={e => setStart({ ...start, escrow: e.target.value })} className={input} />
+                                    <input id="f-escrow-start" inputMode="decimal" placeholder="0.00" value={start.escrow} onChange={e => setStart({ ...start, escrow: e.target.value })} className={`${input} text-right font-mono`} />
                                     <p className="text-xs text-gray-500 mt-1">From your latest escrow statement, if you have one.</p>
                                 </div>
                             )}
@@ -270,7 +270,7 @@ const HoldingForm = ({ kind, holding, assets, onClose, onSaved }: Props) => {
                             </p>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <input type="date" aria-label="As of" value={value.date} onChange={e => setValue({ ...value, date: e.target.value })} className={input} />
-                                <input inputMode="decimal" aria-label="Amount" placeholder="Amount" value={value.amount} onChange={e => setValue({ ...value, amount: e.target.value })} className={input} />
+                                <input inputMode="decimal" aria-label="Amount" placeholder="Amount" value={value.amount} onChange={e => setValue({ ...value, amount: e.target.value })} className={`${input} text-right font-mono`} />
                                 <input aria-label="Source" placeholder="e.g. Zillow estimate" value={value.source} onChange={e => setValue({ ...value, source: e.target.value })} className={input} />
                             </div>
                             {(errors.amount || errors.date) && <p className="text-xs text-red-400 mt-1">{errors.amount || errors.date}</p>}
