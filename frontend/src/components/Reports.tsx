@@ -122,7 +122,10 @@ const VIEWS: [View, string, (props: { className?: string }) => JSX.Element][] = 
 // The Income Statement and the Cash Flow Statement: one set of figures, three ways to see them
 const StatementViews = ({ inflows, outflows, labels }: { inflows: Row[]; outflows: Row[]; labels: FlowLabels }) => {
     const [show, setShow] = useState<Show>('both');
-    const [view, setView] = useState<View>('flow');
+    // A phone opens on the table: the flow diagram is wider than the screen
+    // (it's still one tap away, and scrolls sideways there)
+    const [view, setView] = useState<View>(() =>
+        typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches ? 'report' : 'flow');
     return (
         <div>
             <div className="flex justify-end items-center gap-2 mb-3">
@@ -247,30 +250,31 @@ const ReportView = ({ inflows, outflows, labels, show }: { inflows: Row[]; outfl
     const net = sumOf(inflows) - sumOf(outflows);
     const cents = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
     const percent = (value: number, total: number) => total > 0 ? `${(value / total * 100).toFixed(1)}%` : '';
-    const cell = 'py-1.5 text-right font-mono tabular-nums whitespace-nowrap';
+    // Fits a phone: smaller indents and a narrow Share column, names wrap
+    const cell = 'py-1.5 pl-2 text-right font-mono tabular-nums whitespace-nowrap';
     return (
         <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-sm text-gray-200">
+            <table className="w-full text-xs sm:text-sm text-gray-200">
                 <thead className="text-xs uppercase text-gray-500">
-                    <tr><th className="text-left font-bold py-1.5">{show === 'sub' ? 'Sub-category' : 'Category'}</th><th className="text-right font-bold">Amount</th><th className="text-right font-bold w-20">Share</th></tr>
+                    <tr><th className="text-left font-bold py-1.5">{show === 'sub' ? 'Sub-category' : 'Category'}</th><th className="text-right font-bold">Amount</th><th className="text-right font-bold w-12 sm:w-20">Share</th></tr>
                 </thead>
                 <tbody>
                     {sides.map(([title, items, total]) => (
                         <Fragment key={title}>
                             <tr><td colSpan={3} className="pt-4 pb-1 font-bold text-white">{title}</td></tr>
-                            {!items.length && <tr><td colSpan={3} className="py-1.5 pl-4 text-gray-500">None</td></tr>}
+                            {!items.length && <tr><td colSpan={3} className="py-1.5 pl-2 sm:pl-4 text-gray-500">None</td></tr>}
                             {items.map(item => (
                                 <Fragment key={item.key}>
                                     <tr className="border-t border-gray-800">
-                                        <td className={`py-1.5 pl-4 ${item.subs.length ? 'font-bold text-white' : ''}`}>
-                                            {item.name}{item.note && <span className="text-xs text-gray-500 ml-2">{item.note}</span>}
+                                        <td className={`py-1.5 pl-2 sm:pl-4 ${item.subs.length ? 'font-bold text-white' : ''}`}>
+                                            {item.name}{item.note && <span className="block sm:inline text-xs text-gray-500 sm:ml-2">{item.note}</span>}
                                         </td>
                                         <td className={`${cell} ${item.subs.length ? 'font-bold text-white' : ''}`}>{cents(item.amount)}</td>
                                         <td className={`${cell} text-gray-500 text-xs`}>{percent(item.amount, total)}</td>
                                     </tr>
                                     {item.subs.map(sub => (
                                         <tr key={sub.name} className="text-gray-400">
-                                            <td className="py-1 pl-10">{sub.name}</td>
+                                            <td className="py-1 pl-5 sm:pl-10">{sub.name}</td>
                                             <td className={`${cell} py-1`}>{cents(sub.amount)}</td>
                                             <td className={`${cell} py-1 text-xs`}>{percent(sub.amount, total)}</td>
                                         </tr>
@@ -553,10 +557,10 @@ const Reports = () => {
                 </div>
             </div>
 
-            <div className="flex gap-1 border-b border-gray-800" role="tablist">
+            <div className="flex gap-1 border-b border-gray-800 overflow-x-auto" role="tablist">
                 {TABS.map(([key, label]) => (
                     <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key }, { replace: true })}
-                        className={`px-4 py-2 text-sm font-bold border-b-2 -mb-px ${tab === key ? 'border-blue-500 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>
+                        className={`px-3 sm:px-4 py-2 text-sm font-bold whitespace-nowrap border-b-2 -mb-px ${tab === key ? 'border-blue-500 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>
                         {label}
                     </button>
                 ))}
@@ -573,7 +577,7 @@ const Reports = () => {
                         <Tile label="Savings rate" value={totals!.savings_rate === null ? '—' : `${totals!.savings_rate}%`}
                             note={totals!.savings_rate === null ? 'No income in these dates' : 'Of income kept'} />
                     </div>
-                    <section className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+                    <section className="bg-gray-900 border border-gray-800 rounded-2xl p-3 sm:p-5">
                         {tab === 'statement' && <IncomeStatement report={report} />}
                         {tab === 'cashflow' && <CashFlowStatement start={dates.start} end={dates.end} />}
                     </section>

@@ -264,9 +264,9 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
     });
 
     // --- HELPER COMPONENT FOR CLEAN HEADERS ---
-    const SortableHeader = ({ label, field, align = 'left' }: { label: string, field: SortField, align?: 'left' | 'right' | 'center' }) => (
+    const SortableHeader = ({ label, field, align = 'left', className = '' }: { label: string, field: SortField, align?: 'left' | 'right' | 'center', className?: string }) => (
         <th 
-            className={`px-6 py-4 font-medium cursor-pointer hover:text-white hover:bg-gray-800 transition-colors select-none`}
+            className={`px-3 sm:px-6 py-3 sm:py-4 font-medium cursor-pointer hover:text-white hover:bg-gray-800 transition-colors select-none ${className}`}
             onClick={() => handleSort(field)}
         >
             <div className={`flex items-center gap-2 ${align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : ''}`}>
@@ -286,7 +286,7 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
 
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-end">
+            <div className="flex flex-wrap justify-between items-end gap-3">
                 {embedded ? (
                     <p className="text-gray-400 text-sm">Bills and income that repeat: each is added as a pending transaction a few days before it's due.</p>
                 ) : (
@@ -309,13 +309,14 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                 <table className="w-full text-sm text-left text-gray-400">
                     <thead className="text-xs text-gray-400 uppercase bg-gray-900/50 border-b border-gray-800">
                         <tr>
+                            {/* On a phone: name and amount, with the rest under them */}
                             <SortableHeader label="Name" field="name" />
                             <SortableHeader label="Amount" field="amount" align="right" />
-                            <SortableHeader label="Frequency" field="frequency" />
-                            <SortableHeader label="Account" field="account" />
-                            <SortableHeader label="Category" field="subcategory_name" />
-                            <SortableHeader label="Next Date" field="start_date" />
-                            <SortableHeader label="Auto-Enter" field="create_days_before" />
+                            <SortableHeader label="Frequency" field="frequency" className="hidden sm:table-cell" />
+                            <SortableHeader label="Account" field="account" className="hidden sm:table-cell" />
+                            <SortableHeader label="Category" field="subcategory_name" className="hidden sm:table-cell" />
+                            <SortableHeader label="Next Date" field="start_date" className="hidden sm:table-cell" />
+                            <SortableHeader label="Auto-Enter" field="create_days_before" className="hidden sm:table-cell" />
                         </tr>
                     </thead>
                     <tbody>
@@ -330,25 +331,33 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                     onClick={() => handleRowClick(row)}
                                     className="border-b transition-colors cursor-pointer bg-gray-800/50 border-gray-800 hover:bg-gray-700"
                                 >
-                                    <td className="px-6 py-4 text-white font-medium">{row.name}</td>
-                                    <td className="px-6 py-4 font-bold font-mono text-right text-white">
-                                        {formatCurrency(Number(row.amount))}
+                                    <td className="px-3 sm:px-6 py-3 sm:py-4 text-white font-medium">
+                                        {row.name}
+                                        <div className="sm:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal">
+                                            <span className="text-purple-400 font-bold">{getFrequencyLabel(row.frequency)}</span>
+                                            <span className="text-gray-400">next <span className="font-mono text-gray-300">{row.start_date}</span></span>
+                                            <span className="text-gray-400">{getAccountName(row.account)}</span>
+                                        </div>
                                     </td>
-                                    <td className="px-6 py-4">
+                                    <td className="px-3 sm:px-6 py-3 sm:py-4 font-bold font-mono text-right text-white align-top sm:align-middle whitespace-nowrap">
+                                        {formatCurrency(Number(row.amount))}
+                                        <div className="sm:hidden mt-1 text-xs font-normal font-sans text-gray-400">{row.splits?.length ? 'Split' : row.subcategory_name || '-'}</div>
+                                    </td>
+                                    <td className="hidden sm:table-cell px-6 py-4">
                                         <span className="bg-purple-900/30 text-purple-400 border border-purple-500/30 px-2 py-1 rounded text-xs font-bold">
                                             {getFrequencyLabel(row.frequency)}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4">
+                                    <td className="hidden sm:table-cell px-6 py-4">
                                         <span className="bg-gray-700 text-gray-300 text-xs font-medium px-2.5 py-0.5 rounded border border-gray-600">
                                             {getAccountName(row.account)}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4">{row.splits?.length ? 'Split' : row.subcategory_name || '-'}</td>
-                                    <td className="px-6 py-4 font-mono text-gray-300">
+                                    <td className="hidden sm:table-cell px-6 py-4">{row.splits?.length ? 'Split' : row.subcategory_name || '-'}</td>
+                                    <td className="hidden sm:table-cell px-6 py-4 font-mono text-gray-300">
                                         {row.start_date}
                                     </td>
-                                    <td className="px-6 py-4 text-xs">
+                                    <td className="hidden sm:table-cell px-6 py-4 text-xs">
                                         {row.create_days_before === 0
                                             ? <span className="text-green-400">On Due Date</span>
                                             : <span className="text-blue-400">{row.create_days_before} Days Before</span>}
@@ -362,11 +371,12 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
 
             {/* --- MODAL POPUP --- */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-gray-900 border border-gray-800 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
+                // On a phone it fills the screen; on a computer it's a window
+                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 sm:p-4">
+                    <div className="bg-gray-900 sm:border border-gray-800 sm:rounded-xl shadow-2xl w-full max-w-lg overflow-hidden h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto">
                         
                         {/* Header */}
-                        <div className="p-6 border-b border-gray-800 flex justify-between items-center sticky top-0 bg-gray-900 z-10">
+                        <div className="px-4 py-3 sm:p-6 border-b border-gray-800 flex justify-between items-center sticky top-0 bg-gray-900 z-10">
                             <h2 className="text-xl font-bold text-white">
                                 {isDeleteConfirm ? 'Confirm Deletion' : (currentTxn.id ? 'Edit Rule' : 'New Recurring Rule')}
                             </h2>
@@ -388,8 +398,8 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                             </div>
                         ) : (
                             <>
-                                <div className="p-6 space-y-4 text-left">
-                                    <div className="grid grid-cols-2 gap-4">
+                                <div className="p-4 sm:p-6 space-y-4 text-left">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Transaction Name</label>
                                             <input
@@ -428,7 +438,7 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Account</label>
                                             <select
@@ -457,7 +467,7 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Next Due Date</label>
                                             <input
@@ -493,7 +503,7 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                 </div>
 
                                 {/* Footer */}
-                                <div className="p-6 bg-gray-800/30 flex justify-between items-center border-t border-gray-800">
+                                <div className="px-4 py-3 sm:p-6 bg-gray-800/30 flex justify-between items-center border-t border-gray-800">
                                     <div>
                                         {currentTxn.id && (
                                             <button

@@ -363,11 +363,11 @@ const Settings = () => {
     };
 
     return (
-        <div className="p-6 text-gray-100 max-w-7xl mx-auto h-full">
-            <h1 className="text-3xl font-bold text-white mb-6 tracking-tight">System Settings</h1>
+        <div className="sm:p-6 text-gray-100 max-w-7xl mx-auto h-full">
+            <h1 className="text-2xl sm:text-3xl font-bold text-white mb-4 sm:mb-6 tracking-tight">System Settings</h1>
             
             {/* --- TABS --- */}
-            <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-gray-800 mb-6">
+            <div className="flex flex-wrap gap-x-4 sm:gap-x-6 gap-y-2 border-b border-gray-800 mb-4 sm:mb-6">
                 {SETTINGS_TABS.map((label, idx) => (label === 'Users' && !session?.is_admin) ? null : (
                     <button
                         key={idx}
@@ -416,11 +416,12 @@ const Settings = () => {
                     <div data-tour="accounts-table" className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden shadow-xl">
                         <table className="w-full text-left text-sm text-gray-400">
                             <thead className="bg-gray-950 text-xs uppercase text-gray-500 font-bold border-b border-gray-800">
+                                {/* On a phone, the details and status go under the name */}
                                 <tr>
-                                    <th className="px-6 py-4">Name</th>
-                                    <th className="px-6 py-4">Details</th>
-                                    <th className="px-6 py-4">Status</th>
-                                    <th className="px-6 py-4 text-right">Actions</th>
+                                    <th className="px-3 sm:px-6 py-3 sm:py-4">Name</th>
+                                    <th className="hidden sm:table-cell px-6 py-4">Details</th>
+                                    <th className="hidden sm:table-cell px-6 py-4">Status</th>
+                                    <th className="px-3 sm:px-6 py-3 sm:py-4 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-800">
@@ -430,17 +431,24 @@ const Settings = () => {
                                         onClick={() => openEditAccount(acc)}
                                         className="hover:bg-gray-800/40 transition-colors cursor-pointer group"
                                     >
-                                        <td className="px-6 py-4 text-white font-bold">{acc.name}</td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-white font-bold">
+                                            {acc.name}
+                                            <div className="sm:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-normal">
+                                                {acc.institution && <span className="text-gray-400 text-xs">{acc.institution}</span>}
+                                                <span className="bg-gray-800 text-gray-400 text-[10px] font-bold px-2 py-0.5 rounded border border-gray-700">{acc.account_type}</span>
+                                                {acc.active ? <span className="text-green-400 font-bold text-xs">Active</span> : <span className="text-red-400 font-bold text-xs">Closed</span>}
+                                            </div>
+                                        </td>
+                                        <td className="hidden sm:table-cell px-6 py-4">
                                             <div className="text-gray-300 mb-1">{acc.institution}</div>
                                             <span className="bg-gray-800 text-gray-400 text-[10px] font-bold px-2 py-0.5 rounded border border-gray-700">
                                                 {acc.account_type}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="hidden sm:table-cell px-6 py-4">
                                             {acc.active ? <span className="text-green-400 font-bold text-xs">Active</span> : <span className="text-red-400 font-bold text-xs">Closed</span>}
                                         </td>
-                                        <td className="px-6 py-4 text-right">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-right">
                                             {acc.active && (
                                                 <button 
                                                     onClick={(e) => { e.stopPropagation(); handleDelete('ACCOUNT', acc.account_id); }} 
@@ -458,17 +466,24 @@ const Settings = () => {
                                         onClick={() => setHoldingForm({ kind: h.kind, holding: h })}
                                         className="hover:bg-gray-800/40 transition-colors cursor-pointer group"
                                     >
-                                        <td className="px-6 py-4 text-white font-bold">{h.name}</td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-white font-bold">
+                                            {h.name}
+                                            <div className="sm:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-normal">
+                                                {isLoan(h.kind) && h.loan?.lender && <span className="text-gray-400 text-xs">{h.loan.lender}</span>}
+                                                <span className="bg-gray-800 text-gray-400 text-[10px] font-bold px-2 py-0.5 rounded border border-gray-700 uppercase">{KIND_LABELS[h.kind]}</span>
+                                                {h.active ? <span className="text-green-400 font-bold text-xs">Active</span> : <span className="text-red-400 font-bold text-xs">Closed</span>}
+                                            </div>
+                                        </td>
+                                        <td className="hidden sm:table-cell px-6 py-4">
                                             <div className="text-gray-300 mb-1">{isLoan(h.kind) ? h.loan?.lender : ''}</div>
                                             <span className="bg-gray-800 text-gray-400 text-[10px] font-bold px-2 py-0.5 rounded border border-gray-700 uppercase">
                                                 {KIND_LABELS[h.kind]}
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="hidden sm:table-cell px-6 py-4">
                                             {h.active ? <span className="text-green-400 font-bold text-xs">Active</span> : <span className="text-red-400 font-bold text-xs">Closed</span>}
                                         </td>
-                                        <td className="px-6 py-4 text-right">
+                                        <td className="px-3 sm:px-6 py-3 sm:py-4 text-right">
                                             <button
                                                 onClick={async (e) => {
                                                     e.stopPropagation();
@@ -595,7 +610,7 @@ const Settings = () => {
                 });
                 // A header that sorts by its column; clicking it again reverses the order
                 const header = (key: RuleSortKey, label: string, className = '') => (
-                    <th className={`px-4 py-4 ${className}`} aria-sort={ruleSort.key === key ? (ruleSort.ascending ? 'ascending' : 'descending') : 'none'}>
+                    <th className={`px-2 sm:px-4 py-3 sm:py-4 ${className}`} aria-sort={ruleSort.key === key ? (ruleSort.ascending ? 'ascending' : 'descending') : 'none'}>
                         <button
                             type="button"
                             onClick={() => setRuleSort(prev => ({ key, ascending: prev.key === key ? !prev.ascending : true }))}
@@ -620,7 +635,7 @@ const Settings = () => {
                         <input
                             type="text" value={ruleSearch} onChange={e => setRuleSearch(e.target.value)}
                             placeholder="Search rules, conditions, names or categories..."
-                            className="flex-1 min-w-[16rem] bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5"
+                            className="flex-1 min-w-0 basis-full sm:basis-auto sm:min-w-[16rem] bg-gray-800 border border-gray-700 text-gray-300 text-sm rounded-lg p-2.5"
                         />
                         {problemCount > 0 && (
                             <button
@@ -643,14 +658,15 @@ const Settings = () => {
                             <table className="w-full text-left text-sm text-gray-400">
                                 <thead className="bg-gray-950 text-xs uppercase text-gray-500 font-bold border-b border-gray-800">
                                     <tr>
-                                        {canMove && <th className="px-2 py-4 w-px"><span className="sr-only">Move</span></th>}
-                                        {header('order', '#', 'w-px whitespace-nowrap')}
+                                        {/* On a phone: #, when, renames to, category and uses go under the rule's name */}
+                                        {canMove && <th className="px-1 sm:px-2 py-3 sm:py-4 w-px"><span className="sr-only">Move</span></th>}
+                                        {header('order', '#', 'hidden sm:table-cell w-px whitespace-nowrap')}
                                         {header('rule', 'Rule')}
-                                        {header('when', 'When')}
-                                        {header('rename', 'Renames To', 'whitespace-nowrap')}
-                                        {header('category', 'Category')}
-                                        {header('used', 'Used', 'text-right w-px whitespace-nowrap')}
-                                        <th className="px-4 py-4 text-right w-px"></th>
+                                        {header('when', 'When', 'hidden sm:table-cell')}
+                                        {header('rename', 'Renames To', 'hidden sm:table-cell whitespace-nowrap')}
+                                        {header('category', 'Category', 'hidden sm:table-cell')}
+                                        {header('used', 'Used', 'hidden sm:table-cell text-right w-px whitespace-nowrap')}
+                                        <th className="px-2 sm:px-4 py-3 sm:py-4 text-right w-px"></th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-800">
@@ -676,18 +692,30 @@ const Settings = () => {
                                             className={`hover:bg-gray-800/40 transition-colors cursor-pointer group align-top ${rule.is_active ? '' : 'opacity-50'} ${problems.length ? 'bg-amber-900/10' : ''} ${dragRuleId === rule.id ? 'opacity-40' : ''} ${dropRuleId === rule.id && dragRuleId !== rule.id ? 'outline outline-2 outline-blue-500' : ''}`}
                                         >
                                             {canMove && (
-                                                <td className="px-2 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                                                    <div className="flex items-center gap-0.5">
-                                                        {canDrag && <span className="cursor-grab active:cursor-grabbing text-gray-500 hover:text-white p-1" title="Drag to move"><Bars3Icon className="w-4 h-4" /></span>}
+                                                <td className="px-1 sm:px-2 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                    {/* A phone can't drag rows: arrows and "To…" there */}
+                                                    <div className="flex flex-col sm:flex-row items-center gap-0.5">
+                                                        {canDrag && <span className="hidden sm:inline cursor-grab active:cursor-grabbing text-gray-500 hover:text-white p-1" title="Drag to move"><Bars3Icon className="w-4 h-4" /></span>}
                                                         <button type="button" disabled={rule.order === 1} onClick={() => moveRule(rule.id, { to: (rule.order ?? 1) - 1 })} className="p-1 text-gray-500 hover:text-white disabled:opacity-20 disabled:hover:text-gray-500" title="Move up"><ChevronUpIcon className="w-4 h-4" /></button>
                                                         <button type="button" disabled={rule.order === rules.length} onClick={() => moveRule(rule.id, { to: (rule.order ?? 1) + 1 })} className="p-1 text-gray-500 hover:text-white disabled:opacity-20 disabled:hover:text-gray-500" title="Move down"><ChevronDownIcon className="w-4 h-4" /></button>
                                                         <button type="button" onClick={() => askMoveTo(rule)} className="px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-500 hover:text-white border border-gray-700 rounded" title="Move to a place in the list">To…</button>
                                                     </div>
                                                 </td>
                                             )}
-                                            <td className="px-4 py-3 font-mono text-gray-600">{rule.order}</td>
-                                            <td className="px-4 py-3">
-                                                <div className="text-white font-bold">{rule.rule_name}{!rule.is_active && <span className="ml-2 text-xs font-normal text-gray-500">(off)</span>}</div>
+                                            <td className="hidden sm:table-cell px-4 py-3 font-mono text-gray-600">{rule.order}</td>
+                                            <td className="px-2 sm:px-4 py-3">
+                                                <div className="text-white font-bold">
+                                                    <span className="sm:hidden font-mono font-normal text-gray-600 mr-1.5">{rule.order}</span>
+                                                    {rule.rule_name}{!rule.is_active && <span className="ml-2 text-xs font-normal text-gray-500">(off)</span>}
+                                                </div>
+                                                <div className="sm:hidden mt-1 space-y-1 text-xs">
+                                                    <div className="text-gray-300 font-mono break-words">{describeConditions(rule) || <span className="text-gray-600 italic">no conditions</span>}</div>
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                        {rule.clean_merchant_name && <span className="text-gray-300">→ {rule.clean_merchant_name}</span>}
+                                                        {rule.subcategory_name && <span className="bg-gray-800 border border-gray-700 text-gray-300 px-1.5 py-0.5 rounded">{rule.subcategory_name}</span>}
+                                                        <span className="text-gray-500">{rule.hit_count ? `used ${rule.hit_count}×` : 'not used yet'}</span>
+                                                    </div>
+                                                </div>
                                                 {problems.map(problem => (
                                                     <div key={problem} className="flex items-start text-xs text-amber-300 mt-1">
                                                         <ExclamationTriangleIcon className="w-3.5 h-3.5 mr-1 mt-px shrink-0" /> {problem}
@@ -703,15 +731,15 @@ const Settings = () => {
                                                     </button>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 text-xs text-gray-300 font-mono">{describeConditions(rule) || <span className="text-gray-600 italic">no conditions</span>}</td>
-                                            <td className="px-4 py-3 text-gray-300">{rule.clean_merchant_name || <span className="text-gray-600">—</span>}</td>
-                                            <td className="px-4 py-3">
+                                            <td className="hidden sm:table-cell px-4 py-3 text-xs text-gray-300 font-mono">{describeConditions(rule) || <span className="text-gray-600 italic">no conditions</span>}</td>
+                                            <td className="hidden sm:table-cell px-4 py-3 text-gray-300">{rule.clean_merchant_name || <span className="text-gray-600">—</span>}</td>
+                                            <td className="hidden sm:table-cell px-4 py-3">
                                                 {rule.subcategory_name ? <span className="bg-gray-800 border border-gray-700 text-gray-300 px-2 py-1 rounded text-xs whitespace-nowrap">{rule.subcategory_name}</span> : '-'}
                                             </td>
-                                            <td className="px-4 py-3 text-right whitespace-nowrap" title={rule.last_matched ? `Last used ${new Date(rule.last_matched).toLocaleDateString()}` : 'Not used since use counting began'}>
+                                            <td className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap" title={rule.last_matched ? `Last used ${new Date(rule.last_matched).toLocaleDateString()}` : 'Not used since use counting began'}>
                                                 {rule.hit_count ? <span className="text-gray-300">{rule.hit_count}×</span> : <span className="text-gray-600">0</span>}
                                             </td>
-                                            <td className="px-4 py-3 text-right">
+                                            <td className="px-1 sm:px-4 py-3 text-right">
                                                 <button 
                                                     onClick={(e) => { e.stopPropagation(); handleDelete('RULE', rule.id); }} 
                                                     className="p-2 text-gray-500 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors"
@@ -752,10 +780,11 @@ const Settings = () => {
 
             {/* --- SHARED MODAL --- */}
             {openModal && (
-                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-3xl flex flex-col max-h-[90vh] shadow-2xl animate-in zoom-in-95 duration-200">
+                // On a phone it fills the screen; on a computer it's a window
+                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center sm:p-4">
+                    <div className="bg-gray-900 sm:border border-gray-800 sm:rounded-2xl w-full max-w-3xl flex flex-col h-full sm:h-auto sm:max-h-[90vh] shadow-2xl animate-in zoom-in-95 duration-200">
                         {/* Modal Header */}
-                        <div className="flex justify-between items-center p-6 border-b border-gray-800 bg-gray-950 shrink-0">
+                        <div className="flex justify-between items-center px-4 py-3 sm:p-6 border-b border-gray-800 bg-gray-950 shrink-0">
                             <h2 className="text-lg font-bold text-white">
                                 {modalType === 'ACCOUNT' ? (editItem.account_id ? 'Edit Account' : 'New Account') : 
                                  modalType === 'CATEGORY' ? (editItem.id ? 'Edit Category' : 'New Category') : 
@@ -767,7 +796,7 @@ const Settings = () => {
                         </div>
 
                         {/* Modal Body */}
-                        <div className="p-6 overflow-y-auto space-y-6 flex-1">
+                        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
                             {modalType === 'ACCOUNT' && (
                                 <div className="space-y-6">
                                     <div>
@@ -963,7 +992,7 @@ const Settings = () => {
                         </div>
 
                         {/* Modal Footer */}
-                        <div className="p-6 bg-gray-950 border-t border-gray-800 flex justify-end gap-3 shrink-0">
+                        <div className="px-4 py-3 sm:p-6 bg-gray-950 border-t border-gray-800 flex justify-end gap-3 shrink-0">
                             <button onClick={() => setOpenModal(false)} className="px-4 py-2 text-gray-400 font-medium hover:text-white transition-colors">Cancel</button>
                             <button onClick={handleSave} className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg shadow-lg transition-colors">Save Changes</button>
                         </div>
