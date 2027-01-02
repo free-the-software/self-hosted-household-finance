@@ -249,7 +249,7 @@ const NetWorth = () => {
 
             {/* --- Chart --- */}
             {(points.length > 0 || range === 'CUSTOM') && (
-                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 sm:p-5">
                     <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                         <h2 className="text-sm font-bold text-gray-300">Net worth {daily ? 'by day' : 'by month'}</h2>
                         <div className="flex flex-wrap items-center gap-2">
@@ -274,8 +274,8 @@ const NetWorth = () => {
                         </div>
                     )}
                     {showTable ? (
-                        <div className="max-h-96 overflow-y-auto">
-                            <table className="w-full text-sm text-right font-mono">
+                        <div className="max-h-96 overflow-auto">
+                            <table className="w-full text-xs sm:text-sm text-right font-mono [&_td]:pl-2 [&_th]:pl-2">
                                 <thead className="text-xs uppercase text-gray-500 sticky top-0 bg-gray-900">
                                     <tr><th className="text-left py-2">{daily ? 'Day' : 'Month'}</th><th>Assets</th><th>Liabilities</th><th>Net worth</th></tr>
                                 </thead>
@@ -339,7 +339,7 @@ const NetWorth = () => {
                         .concat(linked ? [['Equity', () => setEquityFor(h.id)]] : []);
                     return (
                         <tr key={`${a.id}-details`}>
-                            <td colSpan={3} className="pb-2 pl-6">
+                            <td colSpan={3} className="pb-2 pl-3 sm:pl-6">
                                 <p className="text-xs text-gray-500">
                                     {loan && h.loan ? <>
                                         {h.loan.lender && <>{h.loan.lender} · </>}
@@ -404,18 +404,22 @@ const NetWorth = () => {
                 };
 
                 return (
-                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 overflow-x-auto">
+                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4 sm:p-5">
                     <div className="flex flex-wrap justify-between items-center gap-3 mb-1">
                         <h2 className="text-sm font-bold text-gray-300">Assets and liabilities, {endsToday ? 'today' : dayLabel(latest.date)}</h2>
                         <Link to="/settings" title="Add or edit accounts, homes, vehicles and loans in Settings → Accounts" className="text-xs text-blue-400 hover:text-blue-300 underline">Add/Edit</Link>
                     </div>
-                    <table className="w-full min-w-[480px] text-sm">
+                    <table className="w-full text-sm">
                         <thead>
                             <tr className="text-xs uppercase text-gray-500">
                                 <th></th>
-                                <th className="text-right font-bold pb-1">Balance</th>
-                                {/* For checking, the outlook instead: its balance swings with every payday and bill */}
-                                <th className="text-right font-bold pb-1 pl-4 whitespace-nowrap">Change since {first ? dayLabel(first.date) : ''}</th>
+                                <th className="text-right font-bold pb-1">
+                                    Balance
+                                    <span className="sm:hidden block font-normal normal-case">change since {first ? dayLabel(first.date) : ''}</span>
+                                </th>
+                                {/* For checking, the outlook instead: its balance swings with every payday and bill.
+                                    On a phone this column folds under the balance (see under) */}
+                                <th className="hidden sm:table-cell text-right font-bold pb-1 pl-4 whitespace-nowrap">Change since {first ? dayLabel(first.date) : ''}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -437,11 +441,14 @@ const NetWorth = () => {
                                             return (
                                                 <Fragment key={section.key}>
                                                     <tr>
-                                                        <td className="pt-3 pb-1 pl-3 text-xs font-bold uppercase text-gray-500">{section.title}</td>
-                                                        <td className="pt-3 pb-1 text-right text-xs font-bold text-gray-400 font-mono">{money(total)}</td>
+                                                        <td className="pt-3 pb-1 pl-1 sm:pl-3 text-xs font-bold uppercase text-gray-500">{section.title}</td>
+                                                        <td className="pt-3 pb-1 pl-2 text-right text-xs font-bold text-gray-400 font-mono">
+                                                            {money(total)}
+                                                            <div className="sm:hidden">{section.key === 'checking' ? <span className="uppercase font-sans text-gray-500">Outlook</span> : changeCell(totalChange)}</div>
+                                                        </td>
                                                         {section.key === 'checking'
-                                                            ? <td className="pt-3 pb-1 pl-4 text-right text-xs font-bold uppercase text-gray-500">Outlook</td>
-                                                            : <td className="pt-3 pb-1 pl-4 text-right text-xs font-bold font-mono">{changeCell(totalChange)}</td>}
+                                                            ? <td className="hidden sm:table-cell pt-3 pb-1 pl-4 text-right text-xs font-bold uppercase text-gray-500">Outlook</td>
+                                                            : <td className="hidden sm:table-cell pt-3 pb-1 pl-4 text-right text-xs font-bold font-mono">{changeCell(totalChange)}</td>}
                                                     </tr>
                                                     {section.rows.map(a => {
                                                         const value = at(latest, a);
@@ -449,6 +456,18 @@ const NetWorth = () => {
                                                         // Accounts with transactions open their transaction list
                                                         const opens = a.kind === 'bank' || a.kind === 'loan';
                                                         const outlook = outlooks[String(a.id)];
+                                                        // phone: shorter, with no "low" figure, under the balance
+                                                        const outlookNote = (phone: boolean) => !outlook
+                                                            ? <span className="text-gray-600" title='No forecast: switch on "Dashboard Forecast" for this account in Settings → Accounts'>—</span>
+                                                            : outlook.will_decrement ? (
+                                                                <span className="inline-flex items-center gap-1 text-red-400 font-bold" title={`Lowest ahead: ${money(Number(outlook.projected_balance))}`}>
+                                                                    <ArrowTrendingDownIcon className="w-4 h-4 shrink-0" /> {phone ? 'Deficit' : 'Deficit from'} {outlook.deficit_date ? dayLabel(outlook.deficit_date) : 'today'}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="inline-flex items-center gap-1 text-green-400 font-bold" title={`Lowest ahead: ${money(Number(outlook.projected_balance))}`}>
+                                                                    <CheckCircleIcon className="w-4 h-4 shrink-0" /> Healthy {!phone && <span className="font-normal text-gray-500">· low {money(Number(outlook.projected_balance))}</span>}
+                                                                </span>
+                                                            );
                                                         return (
                                                             <Fragment key={a.id}>
                                                                 <tr
@@ -457,28 +476,21 @@ const NetWorth = () => {
                                                                     tabIndex={opens ? 0 : undefined}
                                                                     title={opens ? 'Show its transactions' : undefined}
                                                                     className={`border-t border-gray-800/60 ${opens ? 'cursor-pointer hover:bg-gray-800/40 outline-none focus:bg-gray-800/60' : ''}`}>
-                                                                    <td className="py-1.5 pl-6 text-gray-300">
+                                                                    <td className="py-1.5 pl-3 sm:pl-6 text-gray-300">
                                                                         {a.name}
                                                                         {holding && <span className="ml-2 text-xs text-gray-500">{KIND_LABELS[holding.kind]}</span>}
                                                                         <div className="text-[11px] text-amber-300/80">
                                                                             {a.as_of_label}{a.as_of && <> · {dayLabel(a.as_of)}</>}
                                                                         </div>
                                                                     </td>
-                                                                    <td className={`py-1.5 text-right font-mono ${shownAs(side, value) < 0 ? 'text-red-300' : 'text-white'}`}>{money(shownAs(side, value))}</td>
-                                                                    {section.key === 'checking' ? (
-                                                                    <td className="py-1.5 pl-4 text-right text-xs whitespace-nowrap">
-                                                                        {!outlook ? <span className="text-gray-600" title='No forecast: switch on "Dashboard Forecast" for this account in Settings → Accounts'>—</span> : outlook.will_decrement ? (
-                                                                            <span className="inline-flex items-center gap-1 text-red-400 font-bold" title={`Lowest ahead: ${money(Number(outlook.projected_balance))}`}>
-                                                                                <ArrowTrendingDownIcon className="w-4 h-4" /> Deficit from {outlook.deficit_date ? dayLabel(outlook.deficit_date) : 'today'}
-                                                                            </span>
-                                                                        ) : (
-                                                                            <span className="inline-flex items-center gap-1 text-green-400 font-bold">
-                                                                                <CheckCircleIcon className="w-4 h-4" /> Healthy <span className="font-normal text-gray-500">· low {money(Number(outlook.projected_balance))}</span>
-                                                                            </span>
-                                                                        )}
+                                                                    <td className={`py-1.5 pl-2 text-right font-mono whitespace-nowrap align-top ${shownAs(side, value) < 0 ? 'text-red-300' : 'text-white'}`}>
+                                                                        {money(shownAs(side, value))}
+                                                                        <div className="sm:hidden text-xs">{section.key === 'checking' ? <span className="font-sans">{outlookNote(true)}</span> : changeCell(value - at(first, a))}</div>
                                                                     </td>
+                                                                    {section.key === 'checking' ? (
+                                                                    <td className="hidden sm:table-cell py-1.5 pl-4 text-right text-xs whitespace-nowrap">{outlookNote(false)}</td>
                                                                     ) : (
-                                                                    <td className="py-1.5 pl-4 text-right font-mono">{changeCell(value - at(first, a))}</td>
+                                                                    <td className="hidden sm:table-cell py-1.5 pl-4 text-right font-mono">{changeCell(value - at(first, a))}</td>
                                                                     )}
                                                                 </tr>
                                                                 {holding && holdingDetails(holding, a)}
@@ -490,16 +502,22 @@ const NetWorth = () => {
                                         })}
                                         <tr className="border-t border-gray-600">
                                             <td className="py-2 font-bold text-white">Total {sideTitle.toLowerCase()}</td>
-                                            <td className="py-2 text-right font-mono font-bold text-white">{money(sideTotal)}</td>
-                                            <td className="py-2 pl-4 text-right font-mono font-bold">{changeCell(sideChange)}</td>
+                                            <td className="py-2 pl-2 text-right font-mono font-bold text-white whitespace-nowrap">
+                                                {money(sideTotal)}
+                                                <div className="sm:hidden text-xs">{changeCell(sideChange)}</div>
+                                            </td>
+                                            <td className="hidden sm:table-cell py-2 pl-4 text-right font-mono font-bold">{changeCell(sideChange)}</td>
                                         </tr>
                                     </Fragment>
                                 );
                             })}
                             <tr className="border-t-2 border-gray-500">
                                 <td className="pt-3 pb-1 font-bold text-white text-base">Net worth</td>
-                                <td className="pt-3 pb-1 text-right font-mono font-bold text-white text-base">{money(totals.assets - totals.liabilities)}</td>
-                                <td className="pt-3 pb-1 pl-4 text-right font-mono font-bold">{changeCell(totals.assetsChange + totals.liabilitiesChange)}</td>
+                                <td className="pt-3 pb-1 pl-2 text-right font-mono font-bold text-white text-base whitespace-nowrap">
+                                    {money(totals.assets - totals.liabilities)}
+                                    <div className="sm:hidden text-xs">{changeCell(totals.assetsChange + totals.liabilitiesChange)}</div>
+                                </td>
+                                <td className="hidden sm:table-cell pt-3 pb-1 pl-4 text-right font-mono font-bold">{changeCell(totals.assetsChange + totals.liabilitiesChange)}</td>
                             </tr>
                         </tbody>
                     </table>

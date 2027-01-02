@@ -210,13 +210,14 @@ const HoldingForm = ({ kind, holding, assets, onClose, onSaved }: Props) => {
     );
 
     return (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-                <div className="p-5 border-b border-gray-800 flex justify-between items-center bg-gray-950">
+        // On a phone it fills the screen; on a computer it's a window
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 sm:p-4">
+            <div className="bg-gray-900 sm:border border-gray-700 sm:rounded-2xl shadow-2xl w-full max-w-2xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden">
+                <div className="px-4 py-3 sm:p-5 border-b border-gray-800 flex justify-between items-center bg-gray-950 shrink-0">
                     <h3 className="text-lg font-bold text-white">{holding ? 'Edit' : 'Add'} {KIND_LABELS[kind].toLowerCase()}</h3>
                     <button onClick={onClose} className="text-gray-500 hover:text-white" aria-label="Close"><XMarkIcon className="w-6 h-6" /></button>
                 </div>
-                <div className="p-5 overflow-y-auto space-y-4">
+                <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
                     <div>
                         <label htmlFor="f-name" className="block text-xs font-bold text-gray-400 uppercase mb-1">Name<span className="text-red-400"> *</span></label>
                         <input id="f-name" value={name} onChange={e => setName(e.target.value)} className={input}
