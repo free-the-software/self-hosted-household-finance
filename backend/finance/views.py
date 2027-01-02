@@ -927,7 +927,7 @@ class BudgetViewSet(viewsets.ModelViewSet):
         return Response({'status': 'updated'})
 
 class RecurringTransactionViewSet(viewsets.ModelViewSet):
-    queryset = RecurringTransaction.objects.select_related('subcategory__category')
+    queryset = RecurringTransaction.objects.select_related('subcategory__category').prefetch_related('splits__subcategory')
     serializer_class = RecurringTransactionSerializer
 
 

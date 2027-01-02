@@ -352,6 +352,24 @@ class RecurringTransaction(models.Model):
     def __str__(self):
         return f"{self.name} - ${self.amount}"
 
+
+class RecurringTransactionSplit(models.Model):
+    """
+    One split line of a recurring transaction, copied to each transaction it
+    enters. A rule with split lines keeps its amount signed, as the lines
+    add up to (negative for money out), and has no single subcategory.
+    """
+    recurring = models.ForeignKey(RecurringTransaction, on_delete=models.CASCADE, related_name='splits')
+    subcategory = models.ForeignKey(SubCategory, on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    memo = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return f"Recurring split: {self.recurring.name} -> {self.subcategory.name} (${self.amount})"
+
 # ==========================================
 # 6. Staging for Transaction Review & Import
 # ==========================================

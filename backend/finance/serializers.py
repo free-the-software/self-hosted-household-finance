@@ -7,7 +7,7 @@ from django.db import transaction as db_transaction
 from rest_framework import serializers
 from .models import (
     Transaction, Account, Category, SubCategory,
-    TransactionRule, Budget, RecurringTransaction,
+    TransactionRule, Budget, RecurringTransaction, RecurringTransactionSplit,
     StagedTransaction, TransactionSplit, Receipt,
     AssetDetail, LoanDetail, BalanceEntry,
 )
@@ -351,20 +351,71 @@ class BudgetSerializer(serializers.ModelSerializer):
         model = Budget
         fields = '__all__'
 
+class RecurringSplitSerializer(serializers.ModelSerializer):
+    """One split line of a recurring transaction, signed as it will be entered."""
+    subcategory_name = serializers.CharField(source='subcategory.name', read_only=True)
+
+    class Meta:
+        model = RecurringTransactionSplit
+        fields = ['id', 'subcategory', 'subcategory_name', 'amount', 'memo']
+
+
 class RecurringTransactionSerializer(serializers.ModelSerializer):
     subcategory_name = serializers.CharField(source='subcategory.name', read_only=True)
     category_name = serializers.CharField(source='subcategory.category.name', read_only=True)
+    # Split lines: each transaction the rule enters gets a copy. Sent as a
+    # list, it replaces the rule's lines; an empty list ends the split.
+    splits = RecurringSplitSerializer(many=True, required=False)
+
     class Meta:
         model = RecurringTransaction
         fields = [
             'id', 'name', 'amount', 'account', 'frequency',
             'start_date', 'end_date', 'create_days_before',
-            'subcategory', 'subcategory_name', 'category_name'
+            'subcategory', 'subcategory_name', 'category_name', 'splits',
         ]
 
     def validate_account(self, account):
         # No new recurring bill or income in a closed account
         return refuse_closed_account(account, getattr(self.instance, 'account_id', None))
+
+    def validate(self, data):
+        splits = data.get('splits')
+        if splits:
+            if len(splits) < 2:
+                raise serializers.ValidationError({'splits': 'A split needs at least two lines.'})
+            amount = data.get('amount', getattr(self.instance, 'amount', None))
+            total = sum(line['amount'] for line in splits)
+            if amount is None or total != amount:
+                raise serializers.ValidationError(
+                    {'splits': f"The split lines add up to {total}, not the amount of {amount}."})
+            # The lines carry the categories
+            data['subcategory'] = None
+        elif splits is None and self.instance is not None and 'amount' in data \
+                and data['amount'] != self.instance.amount and self.instance.splits.exists():
+            raise serializers.ValidationError(
+                {'amount': 'This rule is split: change its split lines along with the amount.'})
+        return data
+
+    def create(self, validated_data):
+        splits = validated_data.pop('splits', [])
+        with db_transaction.atomic():
+            rule = RecurringTransaction.objects.create(**validated_data)
+            for line in splits:
+                RecurringTransactionSplit.objects.create(recurring=rule, **line)
+        return rule
+
+    def update(self, instance, validated_data):
+        splits = validated_data.pop('splits', None)
+        with db_transaction.atomic():
+            for attr, value in validated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+            if splits is not None:
+                instance.splits.all().delete()
+                for line in splits:
+                    RecurringTransactionSplit.objects.create(recurring=instance, **line)
+        return instance
 
 class StagedSplitSerializer(serializers.Serializer):
     """One split line of an imported transaction, before it is approved."""

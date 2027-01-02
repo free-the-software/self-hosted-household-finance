@@ -15,7 +15,7 @@ from decimal import Decimal
 from django.db.models import Sum
 
 from .models import RecurringTransaction, Transaction, TransactionSplit
-from .recurring import next_due
+from .recurring import entered_amount, next_due
 
 ZERO = Decimal('0.00')
 
@@ -199,7 +199,7 @@ def upcoming_recurring(today, days=30, limit=8):
     """Active recurring transactions due in the next `days` days, soonest first."""
     until = today + timedelta(days=days)
     found = []
-    for rule in RecurringTransaction.objects.filter(is_active=True).select_related('account', 'subcategory__category'):
+    for rule in RecurringTransaction.objects.filter(is_active=True).select_related('account', 'subcategory__category').prefetch_related('splits'):
         due = rule.start_date
         # Its next due date is kept as start_date; skip any already passed
         guard = 0
@@ -213,11 +213,11 @@ def upcoming_recurring(today, days=30, limit=8):
                 break
             if due >= today:
                 found.append({
-                    # Signed as the nightly job enters it: income in, everything else out
+                    # Signed as the nightly job enters it
                     'id': rule.id, 'name': rule.name, 'date': due,
-                    'amount': abs(rule.amount) if rule.subcategory_id and rule.subcategory.category.type == 'INC' else -abs(rule.amount),
+                    'amount': entered_amount(rule),
                     'account_name': rule.account.name if rule.account_id else '',
-                    'subcategory_name': rule.subcategory.name if rule.subcategory_id else None,
+                    'subcategory_name': 'Split' if rule.splits.all() else (rule.subcategory.name if rule.subcategory_id else None),
                 })
             following = next_due(due, rule.frequency)
             if following <= due:

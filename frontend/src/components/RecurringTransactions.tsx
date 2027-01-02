@@ -6,6 +6,7 @@ import { ChevronUpIcon, ChevronDownIcon, ArrowsUpDownIcon } from '@heroicons/rea
 import { apiFetch } from '../api';
 import { notify } from './Dialogs';
 import AmountInput from './AmountInput';
+import CategoryAllocation, { isSplitValid, splitRemaining, type SplitLine } from './CategoryAllocation';
 
 // --- TYPES ---
 interface SubCategory {
@@ -40,6 +41,8 @@ interface RecurringTxn {
     category_name?: string;
     subcategory_name?: string;
     account_name?: string;
+    // Split lines, signed as they'll be entered (negative for money out)
+    splits?: { id?: number; subcategory: number; subcategory_name?: string; amount: number | string; memo: string }[];
 }
 
 const FREQUENCIES = [
@@ -64,6 +67,10 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
 
     // The transaction currently being edited/created
     const [currentTxn, setCurrentTxn] = useState<Partial<RecurringTxn>>({});
+    // A split rule's lines carry their own signs, so its amount is signed too;
+    // a rule with one category is entered as money in or out by that category
+    const [splitMode, setSplitMode] = useState(false);
+    const [splitRows, setSplitRows] = useState<SplitLine[]>([]);
 
     // --- SORTING STATES ---
     type SortField = 'name' | 'amount' | 'frequency' | 'account' | 'subcategory_name' | 'start_date' | 'create_days_before';
@@ -79,31 +86,51 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
     // --- 1. FETCH DATA ---
     const fetchData = async () => {
         setLoading(true);
-        try {
-            const [recRes, catRes, accRes] = await Promise.all([
-                apiFetch('/api/recurring/'),
-                apiFetch('/api/categories/'),
-                apiFetch('/api/accounts/')
-            ]);
-            const recData = await recRes.json();
-            const catData = await catRes.json();
-            const accData = await accRes.json();
-
-            setRecurring(recData);
-            setCategories(catData);
-            setAccounts(accData);
-        } catch (err) {
-            console.error("Error fetching data:", err);
-        } finally {
-            setLoading(false);
-        }
+        // Each list on its own, so one that fails doesn't leave the others empty
+        const load = async <T,>(url: string, set: (data: T) => void) => {
+            try {
+                const res = await apiFetch(url);
+                if (!res.ok) throw new Error(`${url}: ${res.status}`);
+                set(await res.json());
+            } catch (err) {
+                console.error("Error fetching data:", err);
+            }
+        };
+        await Promise.all([
+            load<RecurringTxn[]>('/api/recurring/', setRecurring),
+            load<Category[]>('/api/categories/', setCategories),
+            load<Account[]>('/api/accounts/', setAccounts),
+        ]);
+        setLoading(false);
     };
 
     useEffect(() => { fetchData(); }, []);
 
     // --- 2. HANDLERS ---
+    const isIncome = (subId: number | null | undefined) =>
+        Boolean(subId) && categories.some(cat => cat.type === 'INC' && cat.subcategories.some(sub => sub.id === subId));
+    // The amount as it will be entered: what a split rule has, or signed by the category
+    const signedAmount = () => {
+        const amount = Number(currentTxn.amount ?? 0);
+        if (splitMode || !Number.isFinite(amount)) return amount;
+        return isIncome(currentTxn.subcategory) ? Math.abs(amount) : -Math.abs(amount);
+    };
+
+    const changeSplitMode = (on: boolean) => {
+        // On: the amount takes its sign, as the lines will; off: back to one category
+        const amount = Number(currentTxn.amount ?? 0);
+        setCurrentTxn(current => ({ ...current, amount: on ? signedAmount() : Math.abs(amount) }));
+        setSplitMode(on);
+    };
+
     const handleRowClick = (txn: RecurringTxn) => {
         setCurrentTxn(txn);
+        const lines = txn.splits ?? [];
+        setSplitMode(lines.length > 0);
+        setSplitRows(lines.map((line, index) => ({
+            id: line.id ?? index + 1, subcategory: line.subcategory, subcategory_name: line.subcategory_name ?? '',
+            amount: Number(line.amount), memo: line.memo ?? '',
+        })));
         setIsModalOpen(true);
         setIsDeleteConfirm(false);
     };
@@ -118,6 +145,8 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
             subcategory: null,
             account: accounts.find(acc => !isClosed(acc))?.account_id ?? null
         });
+        setSplitMode(false);
+        setSplitRows([]);
         setIsModalOpen(true);
         setIsDeleteConfirm(false);
     };
@@ -132,6 +161,20 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
             notify("Please fill in Name, Amount, and Account.");
             return;
         }
+        if (splitMode) {
+            if (splitRows.length < 2) { notify('A split needs at least two lines.'); return; }
+            if (splitRows.some(row => !row.subcategory)) { notify('Choose a category for every split line.'); return; }
+            if (splitRows.some(row => !Number.isFinite(Number(row.amount)))) { notify("A split amount can't be worked out: check the sum in it."); return; }
+            if (!isSplitValid(Number(currentTxn.amount), splitRows)) {
+                notify(`The split lines don't add up to the amount. Remaining: ${formatCurrency(splitRemaining(Number(currentTxn.amount), splitRows))}`);
+                return;
+            }
+        }
+        const payload = {
+            ...currentTxn,
+            subcategory: splitMode ? null : currentTxn.subcategory ?? null,
+            splits: splitMode ? splitRows.map(row => ({ subcategory: row.subcategory, amount: Number(row.amount).toFixed(2), memo: row.memo || '' })) : [],
+        };
 
         const method = currentTxn.id ? 'PUT' : 'POST';
         const url = currentTxn.id
@@ -142,20 +185,25 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
             const res = await apiFetch(url, {
                 method: method,
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(currentTxn)
+                body: JSON.stringify(payload)
             });
 
             if (res.ok) {
                 closeModal();
                 fetchData();
             } else {
-                const err = await res.json();
-                console.error("Failed to save", err);
-                const reasons = Object.entries(err || {}).map(([field, why]) => `${field}: ${([] as unknown[]).concat(why).join(' ')}`);
-                notify(`Could not save. ${reasons.join(' ') || `Error ${res.status}.`}`);
+                // Not always JSON: a server error comes back as a page
+                const err = await res.json().catch(() => null);
+                console.error("Failed to save", res.status, err);
+                const words = (why: unknown): string => typeof why === 'string' ? why
+                    : Array.isArray(why) ? why.map(words).filter(Boolean).join(' ')
+                    : why && typeof why === 'object' ? Object.values(why).map(words).join(' ') : '';
+                const reasons = Object.entries(err || {}).map(([field, why]) => `${field}: ${words(why)}`);
+                notify(`Could not save. ${reasons.join(' ') || `The server said error ${res.status}.`}`);
             }
         } catch (err) {
             console.error(err);
+            notify(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
         }
     };
 
@@ -174,6 +222,8 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
         setIsModalOpen(false);
         setIsDeleteConfirm(false);
         setCurrentTxn({});
+        setSplitMode(false);
+        setSplitRows([]);
     };
 
     const formatCurrency = (val: number) => {
@@ -294,7 +344,7 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                             {getAccountName(row.account)}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4">{row.subcategory_name || '-'}</td>
+                                    <td className="px-6 py-4">{row.splits?.length ? 'Split' : row.subcategory_name || '-'}</td>
                                     <td className="px-6 py-4 font-mono text-gray-300">
                                         {row.start_date}
                                     </td>
@@ -351,13 +401,30 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Amount</label>
-                                            <AmountInput
-                                                value={Number(currentTxn.amount ?? 0)}
-                                                blankZero
-                                                onChange={amount => setCurrentTxn(current => ({...current, amount}))}
-                                                className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 focus:ring-2 focus:ring-blue-600 outline-none text-right font-mono"
-                                                placeholder="0.00"
-                                            />
+                                            <div className="flex">
+                                                {/* A split rule is signed: ± flips it between money out and money in */}
+                                                {splitMode && (
+                                                    <button type="button"
+                                                        onClick={() => setCurrentTxn(current => ({ ...current, amount: -Number(current.amount ?? 0) }))}
+                                                        aria-label="Switch between money out and money in"
+                                                        title="Switch between money out (−) and money in (+)"
+                                                        className="px-2.5 bg-gray-800 border border-r-0 border-gray-700 rounded-l-lg text-white font-bold hover:bg-gray-700">
+                                                        ±
+                                                    </button>
+                                                )}
+                                                <AmountInput
+                                                    value={Number(currentTxn.amount ?? 0)}
+                                                    blankZero
+                                                    onChange={amount => setCurrentTxn(current => ({...current, amount}))}
+                                                    className={`w-full min-w-0 bg-gray-800 border-gray-700 text-white p-2 focus:ring-2 focus:ring-blue-600 outline-none text-right font-mono ${splitMode ? 'rounded-r-lg' : 'rounded-lg'}`}
+                                                    placeholder="0.00"
+                                                />
+                                            </div>
+                                            <p className="text-xs text-gray-500 mt-1">
+                                                {Number.isNaN(Number(currentTxn.amount)) ? <span className="text-red-400">Can't work that out</span>
+                                                    : splitMode ? (Number(currentTxn.amount) < 0 ? 'Money out' : 'Money in')
+                                                    : 'In or out by its category'}
+                                            </p>
                                         </div>
                                     </div>
 
@@ -411,25 +478,18 @@ export default function RecurringTransactions({ embedded = false }: { embedded?:
                                         </div>
                                     </div>
 
-                                    <div>
-                                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
-                                        <select
-                                            value={currentTxn.subcategory?.toString() || ''}
-                                            onChange={(e) => setCurrentTxn({...currentTxn, subcategory: Number(e.target.value)})}
-                                            className="w-full bg-gray-800 border-gray-700 rounded-lg text-white p-2 focus:ring-2 focus:ring-blue-600 outline-none"
-                                        >
-                                            <option value="">Uncategorized</option>
-                                            {categories.map(cat => (
-                                                <optgroup key={cat.id} label={cat.name} className="text-gray-400 font-bold bg-gray-900">
-                                                    {cat.subcategories.map(sub => (
-                                                        <option key={sub.id} value={sub.id} className="text-white bg-gray-800 font-normal">
-                                                            {sub.name}
-                                                        </option>
-                                                    ))}
-                                                </optgroup>
-                                            ))}
-                                        </select>
-                                    </div>
+                                    <CategoryAllocation
+                                        amount={Number(currentTxn.amount ?? 0)}
+                                        subcategory={currentTxn.subcategory}
+                                        onSubcategoryChange={id => setCurrentTxn(current => ({ ...current, subcategory: id }))}
+                                        splitMode={splitMode}
+                                        onSplitModeChange={changeSplitMode}
+                                        splitRows={splitRows}
+                                        onSplitRowsChange={setSplitRows}
+                                        categories={categories}
+                                        selectId="recurringSubcategory"
+                                        startAmount={signedAmount()}
+                                    />
                                 </div>
 
                                 {/* Footer */}

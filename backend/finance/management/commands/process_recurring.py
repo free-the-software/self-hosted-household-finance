@@ -6,8 +6,9 @@ import hashlib
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from datetime import timedelta
-from finance.recurring import next_due
-from finance.models import RecurringTransaction, Transaction
+from django.db import transaction as db_transaction
+from finance.recurring import entered_amount, next_due, split_lines
+from finance.models import RecurringTransaction, Transaction, TransactionSplit
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +18,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # Ensure we are strictly comparing Dates, not DateTimes
         today = timezone.now().date()
-        rules = RecurringTransaction.objects.filter(is_active=True)
+        rules = RecurringTransaction.objects.filter(is_active=True).select_related('subcategory__category').prefetch_related('splits')
 
         self.stdout.write(f"--- Starting Recurring Check for {today} ---")
         count = 0
@@ -34,10 +35,9 @@ class Command(BaseCommand):
                 if today >= trigger_date:
                     self.stdout.write(f"⚙️ Triggering: {rule.name} (Due: {current_due_date}, Triggered on: {trigger_date})")
 
-                    # --- A. Determine Amount ---
-                    final_amount = -abs(rule.amount)
-                    if rule.subcategory and rule.subcategory.category.type == 'INC':
-                        final_amount = abs(rule.amount)
+                    # --- A. Determine Amount (and split lines, which keep their signs) ---
+                    lines = split_lines(rule)
+                    final_amount = entered_amount(rule, lines)
 
                     # --- B. Generate a deterministic Synthetic FITID ---
                     hash_string = f"recurring_{rule.id}_{current_due_date}".encode('utf-8')
@@ -45,16 +45,20 @@ class Command(BaseCommand):
 
                     # --- C. Create the Transaction ---
                     try:
-                        Transaction.objects.create(
-                            account=rule.account,
-                            subcategory=rule.subcategory,
-                            name=rule.name,
-                            trnamt=final_amount,
-                            dtposted=current_due_date,
-                            status='P', 
-                            is_manual=False,
-                            fitid=synthetic_fitid,  # <--- This is the magic key that was missing!
-                        )
+                        with db_transaction.atomic():
+                            entered = Transaction.objects.create(
+                                account=rule.account,
+                                subcategory=None if lines else rule.subcategory,
+                                name=rule.name,
+                                trnamt=final_amount,
+                                dtposted=current_due_date,
+                                status='P',
+                                is_manual=False,
+                                fitid=synthetic_fitid,  # <--- This is the magic key that was missing!
+                            )
+                            for line in lines:
+                                TransactionSplit.objects.create(transaction=entered, subcategory_id=line.subcategory_id,
+                                                                amount=line.amount, memo=line.memo)
                     except Exception as e:
                         self.stdout.write(self.style.ERROR(f"❌ CRASH saving transaction {rule.name}: {e}"))
                         break # Break the while loop so we don't infinitely crash
