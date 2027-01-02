@@ -16,7 +16,7 @@ Every name and number in it is invented.
 * `--months 12` adds a longer history (1 to 36 months before this one).
 * `--seed 2` makes a different household, just as made up. The same seed always makes the same one.
 
-**It only goes into an empty ledger.** If there are any accounts or transactions, it stops without changing anything, so it can never mix with real data. To start again, use a fresh database.
+**It only goes into an empty ledger.** If there are any accounts or transactions, it stops without changing anything, so it can never mix with real data. To start again, use a fresh database (or, in a development copy, `--replace`: see below).
 
 ## A second copy just for the demo
 
@@ -43,7 +43,13 @@ docker compose exec -u app backend python manage.py demo_household
 
 Open `http://localhost:8090` and sign in. When you're done, `docker compose down -v` in that folder removes the copy and its database.
 
-**Working on the app?** `./scripts/dev-copy.sh demo` makes an empty development copy alongside your usual one (see [CONTRIBUTING.md](../CONTRIBUTING.md)); run the commands above with `--env-file .env.demo` after `docker compose`.
+**Working on the app?** In a development copy (with `DEBUG=True`), `--replace` swaps whatever is in the ledger for the demo household. It deletes every account and transaction, with their budgets, recurring bills, rules and Import Inbox. Users, settings, categories and receipts are kept. It asks you to type REPLACE first (add `--yes` to skip that), and it refuses to run with `DEBUG` off:
+
+```bash
+docker compose exec -it -u app backend python manage.py demo_household --replace
+```
+
+For a separate copy instead, `./scripts/dev-copy.sh demo` makes an empty development copy alongside your usual one (see [CONTRIBUTING.md](../CONTRIBUTING.md)); run the commands above with `--env-file .env.demo` after `docker compose`.
 
 ## Screenshots for the README
 

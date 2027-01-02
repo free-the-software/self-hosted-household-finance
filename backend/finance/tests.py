@@ -4402,6 +4402,28 @@ class DemoHouseholdTests(StorageTestCase):
         from django.core.management import call_command
         call_command('demo_household', *args, stdout=io.StringIO())
 
+    def test_replace_clears_the_ledger_in_development_only(self):
+        from django.core.management.base import CommandError
+        from django.contrib.auth import get_user_model
+        from finance.models import Category
+        self.run_demo('--months', '1')
+        with override_settings(DEBUG=False):
+            with self.assertRaises(CommandError):
+                self.run_demo('--months', '1', '--replace', '--yes')
+        with override_settings(DEBUG=True):
+            # Not without being asked, or --yes
+            with mock.patch('sys.stdin.isatty', return_value=False), self.assertRaises(CommandError):
+                self.run_demo('--months', '1', '--replace')
+            with mock.patch('sys.stdin.isatty', return_value=True), mock.patch('builtins.input', return_value='no'), \
+                    self.assertRaises(CommandError):
+                self.run_demo('--months', '1', '--replace')
+            before = Transaction.objects.count()
+            users, categories = get_user_model().objects.count(), Category.objects.count()
+            self.run_demo('--months', '1', '--replace', '--yes')
+        self.assertEqual(Account.objects.filter(name='Everyday Checking').count(), 1, 'one household, not two')
+        self.assertEqual(Transaction.objects.count(), before)
+        self.assertEqual((get_user_model().objects.count(), Category.objects.count()), (users, categories))
+
     def test_fills_an_empty_ledger(self):
         from finance.models import Budget, RecurringTransaction, StagedTransaction, TransactionSplit
         from finance.networth import history

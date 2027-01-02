@@ -14,14 +14,22 @@ close or over, so every bar colour shows), recurring bills coming up, a
 few renaming rules, and a bank file waiting in the Import Inbox.
 
 Every name is invented. It only runs on a ledger with no accounts and no
-transactions, so it can never mix with or change real data; to start
-again, use a fresh database.
+transactions, so it can never mix with or change real data.
+
+To start again in development, --replace first clears the ledger (accounts,
+transactions, budgets, recurring bills, rules and the Import Inbox), keeping
+users, settings, categories and receipts (those linked to a deleted
+transaction are left unmatched). It only runs with DEBUG on, and asks first:
+
+    docker exec -it finance-backend python manage.py demo_household --replace
 """
+import sys
 import calendar
 import random
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction as db_transaction
 from django.utils import timezone
@@ -94,15 +102,21 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--months', type=int, default=6, help='Months of history before this one (default 6).')
         parser.add_argument('--seed', type=int, default=1, help='Change for a different, equally made-up household.')
+        parser.add_argument('--replace', action='store_true',
+                            help='Development only: clear the ledger first (users, settings and categories are kept).')
+        parser.add_argument('--yes', action='store_true', help='With --replace: do not ask first.')
 
     def handle(self, *args, **options):
         months = options['months']
         if not 1 <= months <= 36:
             raise CommandError('--months must be between 1 and 36.')
-        if Account.objects.exists() or Transaction.objects.exists():
+        if options['replace']:
+            self.confirm_replace(options['yes'])
+        elif Account.objects.exists() or Transaction.objects.exists():
             raise CommandError(
                 'This ledger already has accounts or transactions. The demo household only goes into an empty '
-                'ledger, so it can never mix with real data: use a fresh install or database.')
+                'ledger, so it can never mix with real data: use a fresh install or database, or in '
+                'development, --replace.')
         self.rng = random.Random(options['seed'])
         self.today = timezone.localdate()
         first = self.today.replace(day=1)
@@ -110,10 +124,39 @@ class Command(BaseCommand):
             first = (first - timedelta(days=1)).replace(day=1)
         self.first = first
         with db_transaction.atomic():
+            if options['replace']:
+                self.clear_ledger()
             self.build()
         self.stdout.write(self.style.SUCCESS(
             f'Demo household added: {Transaction.objects.count()} transactions from {first:%B %Y} to today, '
             f'{Account.objects.count()} accounts, budgets, recurring bills, rules and a file in the Import Inbox.'))
+
+    # --- Replacing a development ledger ------------------------------------
+
+    def confirm_replace(self, yes):
+        if not settings.DEBUG:
+            raise CommandError('--replace only runs in development (DEBUG=True): it deletes the whole ledger.')
+        if not (Account.objects.exists() or Transaction.objects.exists()):
+            return
+        if yes:
+            return
+        if not sys.stdin.isatty():
+            raise CommandError('--replace deletes the whole ledger. Run it with docker exec -it to be asked, or add --yes.')
+        self.stdout.write(self.style.WARNING(
+            f'This deletes every account ({Account.objects.count()}) and transaction ({Transaction.objects.count()}), '
+            'with budgets, recurring bills, rules and the Import Inbox. Users, settings and categories stay.'))
+        if input('Type REPLACE to go ahead: ').strip() != 'REPLACE':
+            raise CommandError('Nothing changed.')
+
+    def clear_ledger(self):
+        """Everything the demo household adds, and whatever else hangs off accounts."""
+        StagedTransaction.objects.all().delete()
+        BankImport.objects.all().delete()
+        Transaction.objects.all().delete()       # split lines and loan payment parts go with them
+        RecurringTransaction.objects.all().delete()
+        Budget.objects.all().delete()
+        TransactionRule.objects.all().delete()
+        Account.objects.all().delete()           # aliases, assets, loans and balance entries go with them
 
     # --- Building blocks ---------------------------------------------------
 
