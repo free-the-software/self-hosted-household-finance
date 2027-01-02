@@ -4447,3 +4447,89 @@ class DemoHouseholdTests(StorageTestCase):
             self.run_demo()
         self.assertEqual(Account.objects.count(), 1)
         self.assertFalse(Transaction.objects.exists())
+
+
+class RecurringSplitTests(StorageTestCase):
+    """A recurring transaction can be split: each one it enters gets the lines."""
+
+    def setUp(self):
+        super().setUp()
+        from finance.models import Category, SubCategory
+        self.pay = SubCategory.objects.create(name='Salary', category=Category.objects.create(name='Income', type='INC'))
+        self.tax = SubCategory.objects.create(name='Income Tax', category=Category.objects.create(name='Taxes', type='EXP'))
+        self.food = SubCategory.objects.create(name='Groceries', category=Category.objects.create(name='Food', type='EXP'))
+        self.bank = Account.objects.create(name='Bank')
+
+    def paycheck(self, start=date(2026, 12, 1), **extra):
+        body = {'name': 'Paycheck', 'amount': '2400.00', 'account': self.bank.pk, 'frequency': 'MONTHLY',
+                'start_date': str(start), 'create_days_before': 0, 'subcategory': self.food.pk,
+                'splits': [{'subcategory': self.pay.pk, 'amount': '3000.00', 'memo': 'Gross'},
+                           {'subcategory': self.tax.pk, 'amount': '-600.00', 'memo': ''}]}
+        body.update(extra)
+        return self.api('post', '/api/recurring/', body)
+
+    def test_saved_with_lines_and_no_single_category(self):
+        from finance.models import RecurringTransaction
+        response = self.paycheck()
+        self.assertEqual(response.status_code, 201, response.content)
+        rule = RecurringTransaction.objects.get()
+        self.assertIsNone(rule.subcategory_id)
+        self.assertEqual([(line.subcategory_id, str(line.amount)) for line in rule.splits.all()],
+                         [(self.pay.pk, '3000.00'), (self.tax.pk, '-600.00')])
+        shown = self.api('get', '/api/recurring/').json()
+        rows = shown['results'] if isinstance(shown, dict) else shown
+        self.assertEqual([line['subcategory_name'] for line in rows[0]['splits']], ['Salary', 'Income Tax'])
+
+    def test_lines_must_add_up_and_be_two_or_more(self):
+        self.assertEqual(self.paycheck(amount='2500.00').status_code, 400)
+        one = [{'subcategory': self.pay.pk, 'amount': '2400.00', 'memo': ''}]
+        self.assertEqual(self.paycheck(splits=one).status_code, 400)
+
+    def test_editing_replaces_or_ends_the_split(self):
+        from finance.models import RecurringTransaction
+        rule_id = self.paycheck().json()['id']
+        # The amount alone can't change under the lines
+        self.assertEqual(self.api('patch', f'/api/recurring/{rule_id}/', {'amount': '2500.00'}).status_code, 400)
+        lines = [{'subcategory': self.pay.pk, 'amount': '3100.00', 'memo': ''},
+                 {'subcategory': self.tax.pk, 'amount': '-600.00', 'memo': ''}]
+        self.assertEqual(self.api('patch', f'/api/recurring/{rule_id}/', {'amount': '2500.00', 'splits': lines}).status_code, 200)
+        self.assertEqual(RecurringTransaction.objects.get().splits.count(), 2)
+        ended = self.api('patch', f'/api/recurring/{rule_id}/', {'splits': [], 'subcategory': self.pay.pk})
+        self.assertEqual(ended.status_code, 200, ended.content)
+        rule = RecurringTransaction.objects.get()
+        self.assertEqual((rule.splits.count(), rule.subcategory_id), (0, self.pay.pk))
+
+    def test_nightly_job_enters_the_lines_with_their_signs(self):
+        from django.core.management import call_command
+        from finance.models import TransactionSplit
+        self.paycheck(start=date.today())
+        call_command('process_recurring', stdout=io.StringIO())
+        entered = Transaction.objects.get()
+        self.assertEqual((entered.trnamt, entered.subcategory_id, entered.dtposted), (Decimal('2400.00'), None, date.today()))
+        self.assertEqual(sorted((line.subcategory_id, line.amount, line.memo) for line in TransactionSplit.objects.filter(transaction=entered)),
+                         sorted([(self.pay.pk, Decimal('3000.00'), 'Gross'), (self.tax.pk, Decimal('-600.00'), '')]))
+
+    def test_plain_rule_still_signed_by_its_category(self):
+        from django.core.management import call_command
+        self.api('post', '/api/recurring/', {'name': 'Rent', 'amount': '1500.00', 'account': self.bank.pk, 'frequency': 'MONTHLY',
+                                             'start_date': str(date.today()), 'create_days_before': 0, 'subcategory': self.food.pk})
+        call_command('process_recurring', stdout=io.StringIO())
+        self.assertEqual(Transaction.objects.get().trnamt, Decimal('-1500.00'))
+
+    def test_upcoming_budget_suggestions_and_category_removal(self):
+        from finance import categories
+        from finance.budget_suggestions import _known_recurring
+        from finance.dashboard import upcoming_recurring
+        from finance.models import RecurringTransactionSplit
+        self.paycheck(start=date(2026, 12, 10))
+        due = upcoming_recurring(date(2026, 12, 5), days=10)
+        self.assertEqual([(item['name'], item['amount'], item['subcategory_name']) for item in due],
+                         [('Paycheck', Decimal('2400.00'), 'Split')])
+        self.assertEqual(_known_recurring(self.tax.pk, 'EXP', 2027), [('Paycheck', Decimal('7200.00'))])
+        self.assertEqual(_known_recurring(self.pay.pk, 'INC', 2027), [('Paycheck', Decimal('36000.00'))])
+        self.assertEqual(categories.usage(self.tax)['recurring'], 1)
+        self.assertIsNotNone(categories.can_leave_uncategorized(self.tax))
+        categories.delete_subcategory(self.tax, replacement=self.food)
+        self.assertEqual(sorted(RecurringTransactionSplit.objects.values_list('subcategory_id', flat=True)),
+                         sorted([self.pay.pk, self.food.pk]))
+

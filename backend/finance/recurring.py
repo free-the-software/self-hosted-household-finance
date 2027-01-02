@@ -26,3 +26,22 @@ def next_due(current_date, frequency):
     if frequency == 'ANNUALLY':
         return current_date + relativedelta(years=1)
     return current_date
+
+
+def split_lines(rule):
+    """The rule's split lines, as a list (prefetched ones are used if there)."""
+    return list(rule.splits.all())
+
+
+def entered_amount(rule, lines=None):
+    """
+    The amount each transaction the rule enters has: a split rule's lines
+    carry their own signs, so it is what they add up to; otherwise income
+    comes in and everything else goes out, whatever sign was typed.
+    """
+    lines = split_lines(rule) if lines is None else lines
+    if lines:
+        return sum((line.amount for line in lines), start=type(rule.amount)(0))
+    if rule.subcategory_id and rule.subcategory.category.type == 'INC':
+        return abs(rule.amount)
+    return -abs(rule.amount)

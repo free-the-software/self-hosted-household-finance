@@ -23,7 +23,7 @@ from django.db.models import Q
 
 from .models import (
     Budget, Category, LoanDetail, RecurringTransaction, StagedTransaction, SubCategory, Transaction,
-    TransactionRule, TransactionSplit,
+    TransactionRule, TransactionSplit, RecurringTransactionSplit,
 )
 from .starter import ROLE_LABELS, ROLES
 
@@ -50,7 +50,7 @@ def usage(sub):
         'split_lines': TransactionSplit.objects.filter(subcategory=sub).count(),
         'rules': TransactionRule.objects.filter(subcategory=sub).count(),
         'budget_months': Budget.objects.filter(subcategory=sub).exclude(amount=0).count(),
-        'recurring': RecurringTransaction.objects.filter(subcategory=sub).count(),
+        'recurring': RecurringTransaction.objects.filter(Q(subcategory=sub) | Q(splits__subcategory=sub)).distinct().count(),
         'inbox_rows': StagedTransaction.objects.filter(subcategory=sub).count() + len(_inbox_rows_with_split_lines_in(sub)),
         'loans': loans,
         'role': ROLE_LABELS.get(sub.role) if sub.role else None,
@@ -68,7 +68,8 @@ def can_leave_uncategorized(sub):
     """Why not, or None: split lines and jobs need somewhere to go."""
     if sub.role:
         return f'The app uses it for {ROLE_LABELS[sub.role]}: choose where that should go instead.'
-    if TransactionSplit.objects.filter(subcategory=sub).exists() or _inbox_rows_with_split_lines_in(sub):
+    if TransactionSplit.objects.filter(subcategory=sub).exists() or _inbox_rows_with_split_lines_in(sub) \
+            or RecurringTransactionSplit.objects.filter(subcategory=sub).exists():
         return 'Split lines use it, and every split line needs a category: choose where they should go.'
     return None
 
@@ -109,6 +110,7 @@ def delete_subcategory(sub, replacement=None):
         TransactionSplit.objects.filter(subcategory=sub).update(subcategory=replacement)
         TransactionRule.objects.filter(subcategory=sub).update(subcategory=replacement)
         RecurringTransaction.objects.filter(subcategory=sub).update(subcategory=replacement)
+        RecurringTransactionSplit.objects.filter(subcategory=sub).update(subcategory=replacement)
         StagedTransaction.objects.filter(subcategory=sub).update(subcategory=replacement)
         for row in _inbox_rows_with_split_lines_in(sub):
             row.splits = [{**line, 'subcategory': replacement.pk} if line.get('subcategory') == sub.pk else line

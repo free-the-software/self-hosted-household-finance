@@ -260,7 +260,9 @@ const TransactionList = () => {
 
             if (isRecurring) {
                 try { 
-                    await api.post('/recurring/', { name: formData.description, amount: formData.amount, account: formData.account, subcategory: formData.subcategory, frequency: frequency, start_date: formData.date, create_days_before: 7, is_active: true }); 
+                    // A split transaction repeats with its split lines, signed as they are
+                    const lines = isSplitMode ? splitRows.map(row => ({ subcategory: row.subcategory, amount: Number(row.amount).toFixed(2), memo: row.memo || '' })) : [];
+                    await api.post('/recurring/', { name: formData.description, amount: Number(formData.amount).toFixed(2), account: formData.account, subcategory: isSplitMode ? null : formData.subcategory, splits: lines, frequency: frequency, start_date: formData.date, create_days_before: 7, is_active: true });
                 } catch (recErr) {
                     console.error("Failed to save recurring:", recErr);
                 }

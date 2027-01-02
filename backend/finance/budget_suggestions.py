@@ -31,7 +31,7 @@ from statistics import median
 
 from django.db import transaction as db_transaction
 
-from .models import Budget, RecurringTransaction, SubCategory, Transaction, TransactionSplit
+from .models import Budget, RecurringTransaction, RecurringTransactionSplit, SubCategory, Transaction, TransactionSplit
 
 CENT = Decimal('0.01')
 ROUNDINGS = (0, 1, 10, 100)
@@ -149,6 +149,16 @@ def _known_recurring(sub_id, kind, year):
         if rec.end_date and rec.end_date < first:
             continue
         amount = rec.amount if kind == 'INC' else -rec.amount
+        if amount > 0:
+            known.append((rec.name, amount * PER_YEAR.get(rec.frequency, 12)))
+    # Split rules: the lines for this subcategory, which carry their own signs
+    lines = RecurringTransactionSplit.objects.filter(
+        subcategory_id=sub_id, recurring__is_active=True, recurring__start_date__lte=last).select_related('recurring')
+    for line in lines:
+        rec = line.recurring
+        if rec.end_date and rec.end_date < first:
+            continue
+        amount = line.amount if kind == 'INC' else -line.amount
         if amount > 0:
             known.append((rec.name, amount * PER_YEAR.get(rec.frequency, 12)))
     return known

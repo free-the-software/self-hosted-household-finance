@@ -32,11 +32,13 @@ interface Props {
     onSplitRowsChange: (rows: SplitLine[]) => void;
     categories: CategoryGroup[];
     selectId?: string;
+    // The amount the first line of a new split starts with (default: amount)
+    startAmount?: number;
 }
 
 const CategoryAllocation = ({
     amount, subcategory, onSubcategoryChange, splitMode, onSplitModeChange,
-    splitRows, onSplitRowsChange, categories, selectId = 'txSubcategory',
+    splitRows, onSplitRowsChange, categories, selectId = 'txSubcategory', startAmount,
 }: Props) => {
     const total = splitRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
     const remaining = splitRemaining(amount, splitRows);
@@ -64,7 +66,7 @@ const CategoryAllocation = ({
         // Turning a split on starts from the current category and the whole amount
         if (!splitMode && splitRows.length === 0) {
             onSplitRowsChange([
-                { id: 1, subcategory: subcategory || 0, amount: amount || 0, memo: '', subcategory_name: '' },
+                { id: 1, subcategory: subcategory || 0, amount: (startAmount ?? amount) || 0, memo: '', subcategory_name: '' },
                 { id: 2, subcategory: 0, amount: 0, memo: '', subcategory_name: '' },
             ]);
         }
